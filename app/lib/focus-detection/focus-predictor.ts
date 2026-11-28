@@ -114,7 +114,9 @@ export function predictFocus(
   // When will it drop below threshold?
   let willDropBelow: number | null = null;
   if (slope < 0 && currentScore > lowThreshold) {
-    const secondsUntilThreshold = (lowThreshold - (slope * currentX + intercept)) / slope - currentX;
+    // The fitted line is at slope * currentX + intercept now, so this is the
+    // time from now until it reaches the threshold.
+    const secondsUntilThreshold = (lowThreshold - (slope * currentX + intercept)) / slope;
     if (secondsUntilThreshold > 0 && secondsUntilThreshold < 120) {
       willDropBelow = Math.round(secondsUntilThreshold);
     }

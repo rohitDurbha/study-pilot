@@ -29,7 +29,7 @@ export class AdaptiveStateMachine {
   private lastTransitionAt: number = 0;
   private transitionsInWindow: number = 0;
   private windowStartAt: number = Date.now();
-  private sessionStartAt: number = Date.now();
+  private studyBlockStartAt: number = Date.now();
 
   // Focus tracking for transition decisions
   private focusHistory: { score: number; timestamp: number }[] = [];
@@ -71,15 +71,14 @@ export class AdaptiveStateMachine {
 
     // Check if focus has been very low → suggest break
     if (focusScore < this.config.veryLowFocusThreshold) {
-      const timeSinceStart = now - this.sessionStartAt;
+      const timeSinceStart = now - this.studyBlockStartAt;
       if (timeSinceStart > 5 * 60_000) { // At least 5 min into session
         return this.tryTransition('BREAK', 'focus_very_low', now);
       }
     }
 
     // Check sustained session time → suggest break
-    const lastBreakOrStart = this.sessionStartAt; // TODO: track last break time
-    if (now - lastBreakOrStart > this.config.breakSuggestAfterMs) {
+    if (now - this.studyBlockStartAt > this.config.breakSuggestAfterMs) {
       return this.tryTransition('BREAK', 'focus_low', now);
     }
 
@@ -259,8 +258,13 @@ export class AdaptiveStateMachine {
       timestamp: Date.now(),
     };
 
+    // Leaving a break, whether it was taken or skipped, starts a new study
+    // block, so a skipped break is not suggested again every half minute.
+    if (this.currentState === 'BREAK') {
+      this.studyBlockStartAt = event.timestamp;
+    }
     this.currentState = toState;
-    this.stateEnteredAt = Date.now();
+    this.stateEnteredAt = event.timestamp;
 
     this.listeners.forEach(l => l(event));
     return event;
@@ -277,7 +281,7 @@ export class AdaptiveStateMachine {
    * End a break — return to READING.
    */
   endBreak(): TransitionEvent {
-    this.sessionStartAt = Date.now(); // Reset session timer
+    this.studyBlockStartAt = Date.now();
     return this.forceTransition('READING', 'user_request');
   }
 

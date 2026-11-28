@@ -18,7 +18,7 @@ The Flask backend splits documents into sections, generates and caches the flash
 
 ## Running it locally
 
-You need Node.js 18 or newer and Python 3.9 or newer. Anything that generates content also needs a free `GROQ_API_KEY` from console.groq.com or a free `GEMINI_API_KEY` from aistudio.google.com. Groq is tried first and Gemini takes over when Groq fails or has no key.
+You need Node.js 20 or newer and Python 3.9 or newer. Anything that generates content also needs a free `GROQ_API_KEY` from console.groq.com or a free `GEMINI_API_KEY` from aistudio.google.com. Groq is tried first and Gemini takes over when Groq fails or has no key.
 
 Install the frontend dependencies from the repository root and start the dev server, which listens on http://localhost:3000 by default.
 
@@ -76,6 +76,24 @@ python3 reindex_rag.py --all        # rebuild every document, for example after 
 The API only answers browsers on the origins listed in `FRONTEND_ORIGIN`, which defaults to `http://localhost:3000`. Open the dev server at that address rather than 127.0.0.1, or list both, separated by commas. The deployed backend sets it to the Vercel address of the frontend.
 
 Uploads must be a PDF, a plain text file or a Markdown file, and the content has to match the extension, so a file renamed to `.pdf` or a binary saved as `.txt` is refused with a 415 before anything is sent to a model. Requests larger than `MAX_UPLOAD_MB` (10 by default) get a JSON 413. Both settings live in `backend/web_config.py` and are read from `backend/.env`.
+
+### Running the tests
+
+The backend tests use pytest and mock every network call, so they need no keys. Run them inside `backend/` after installing `requirements-dev.txt`.
+
+```bash
+pip install -r requirements-dev.txt
+python3 -m pytest -q
+```
+
+The frontend tests use Vitest and cover the browser logic that decides what the student sees, which means the blink, gaze and composite focus scoring, the focus prediction and the adaptive state machine. Run them from the repository root together with the type check.
+
+```bash
+npm test
+npm run typecheck
+```
+
+The CI workflow runs both suites, the import check, the MediaPipe version check and a production build on every push and pull request, and it also builds the Space image and calls it the same way the live check does.
 
 ### Deploying the backend
 

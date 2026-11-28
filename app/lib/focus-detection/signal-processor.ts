@@ -183,7 +183,9 @@ export function computeHeadPoseDeviation(landmarks: Landmark[]): number {
  */
 export class BlinkDetector {
   private earHistory: { ear: number; timestamp: number }[] = [];
-  private blinkCount = 0;
+  // When each counted blink ended, kept to the same window as earHistory so
+  // the rate always covers the last minute rather than the whole session.
+  private blinkTimes: number[] = [];
   private lastBlinkTime = 0;
   private inBlink = false;
   private blinkStartTime = 0;
@@ -197,6 +199,9 @@ export class BlinkDetector {
       (e) => timestamp - e.timestamp < this.windowMs
     );
     this.earHistory.push({ ear, timestamp });
+    this.blinkTimes = this.blinkTimes.filter(
+      (t) => timestamp - t < this.windowMs
+    );
 
     // Detect blink: EAR drops below threshold then recovers
     if (!this.inBlink && ear < this.config.earClosedThreshold) {
@@ -206,14 +211,11 @@ export class BlinkDetector {
       const blinkDuration = timestamp - this.blinkStartTime;
       // Only count as blink if duration is short enough (not eyes closed)
       if (blinkDuration < this.config.blinkDurationMs) {
-        this.blinkCount++;
+        this.blinkTimes.push(timestamp);
         this.lastBlinkTime = timestamp;
       }
       this.inBlink = false;
     }
-
-    // Clean old blink counts (keep only last minute)
-    // We approximate by tracking total count and decay
   }
 
   getBlinkRate(): number {
@@ -226,12 +228,12 @@ export class BlinkDetector {
     if (timeSpanMs < 5000) return 15; // Not enough data yet
 
     // Blinks per minute
-    return (this.blinkCount / timeSpanMs) * 60000;
+    return (this.blinkTimes.length / timeSpanMs) * 60000;
   }
 
   reset(): void {
     this.earHistory = [];
-    this.blinkCount = 0;
+    this.blinkTimes = [];
     this.lastBlinkTime = 0;
     this.inBlink = false;
   }

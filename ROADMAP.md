@@ -50,6 +50,9 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [ ] b. Once Rohit has a free Turso database, add its SQLAlchemy driver, pass the URL and auth token to the Space as secrets, and run the route tests against it.
   - [ ] c. Copy any documents already on the Space into the durable database once, then drop the warning about uploads resetting from the README.
 - [ ] 8. Tests, CI and a README with setup steps.
+  - [x] a. Add frontend unit tests with Vitest for the focus scoring, the focus prediction and the adaptive state machine, run them in CI and document them in the README. The tests found three bugs that are now fixed. The blink rate counted every blink since the page opened against a one minute window, so it climbed all session and dragged everyone's focus score down. The countdown to low focus subtracted the elapsed time twice, so it almost never fired. Skipping a suggested break left the 25 minute timer running, so the break came back every half minute.
+  - [ ] b. Add an ESLint flat config (`next lint` has no config yet and is deprecated in Next.js 15.5), fix what it reports and run it in CI.
+  - [ ] c. Follow the README setup steps on a fresh clone and fix anything that is missing or out of date.
 
 ## Needs Rohit
 
