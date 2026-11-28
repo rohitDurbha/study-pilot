@@ -8,6 +8,7 @@ The workflow in .github/workflows/deploy-backend.yml runs
                                       # (BACKEND_URL points it at any other copy)
     python deploy_space.py url        # print the Space URL for the frontend build
     python deploy_space.py set-origin # allow SITE_URL through CORS on the Space
+    python deploy_space.py live       # load the live site and call the live API
 
 It reads HF_TOKEN and the provider keys from the environment, so no key is
 ever written to the repository. HF_SPACE_NAME picks the Space, either as
@@ -287,9 +288,87 @@ def check(environ=None, request=http_request) -> int:
     return 0
 
 
+def fetch_page(url, timeout=30):
+    """Return (status, text) for a page, with status None when it cannot be reached."""
+    req = urllib.request.Request(url, headers={"User-Agent": "study-pilot-live-check"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, ""
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        return None, ""
+
+
+def deployed_site(origin_value) -> str:
+    """The production site from FRONTEND_ORIGIN on the Space, skipping the local dev server."""
+    for origin in (origin_value or "").split(","):
+        origin = origin.strip().rstrip("/")
+        if origin and "localhost" not in origin and "127.0.0.1" not in origin:
+            return origin
+    return ""
+
+
+# Paths the live check loads on the site, with text each page must contain.
+SITE_PAGES = (("/", "StudyBuddy"), ("/dashboard", ""))
+
+
+def live(environ=None, api=None, request=http_request, fetch=fetch_page, wait_for_space=None) -> int:
+    """Check the deployed site and backend together, as a visitor would meet them.
+
+    The frontend deploy writes the Vercel URL into FRONTEND_ORIGIN on the
+    Space, so HF_TOKEN alone is enough to find both live links. A sleeping
+    Space is woken first, which also keeps it from going idle between deploys.
+    No language model is called.
+    """
+    environ = os.environ if environ is None else environ
+    if not environ.get("HF_TOKEN", "").strip():
+        print("Cannot find the live links, the HF_TOKEN repository secret is missing.")
+        return 1
+    if api is None:
+        from huggingface_hub import HfApi
+
+        api = HfApi(token=environ["HF_TOKEN"])
+    repo_id = resolve_repo_id(api, environ)
+    backend = space_url(repo_id)
+    write_output("backend_url", backend, environ)
+
+    if wait_for_space is None:
+        wait_for_space = wait
+    if wait_for_space({**environ, "HF_SPACE_REPO_ID": repo_id}) != 0:
+        print(f"Live check failed, the backend at {backend} never came up.")
+        return 1
+
+    current = api.get_space_variables(repo_id).get("FRONTEND_ORIGIN")
+    site = deployed_site(getattr(current, "value", current))
+    problems = []
+    if not site:
+        problems.append("FRONTEND_ORIGIN on the Space names no deployed site, so the frontend deploy has not run yet")
+    else:
+        write_output("site_url", site, environ)
+        for path, needle in SITE_PAGES:
+            status, text = fetch(site + path)
+            if status != 200 or (needle and needle not in text):
+                problems.append(f"GET {site}{path} answered {status}" + (f" without {needle!r}" if status == 200 else ""))
+
+    backend_env = {"HF_SPACE_REPO_ID": repo_id, "FRONTEND_ORIGIN": site}
+    if check(backend_env, request=request) != 0:
+        problems.append(f"the API check against {backend} failed, see above")
+
+    summary = environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(f"Site {site or 'not deployed'}, backend {backend}, " + ("failing" if problems else "healthy") + "\n")
+    if problems:
+        print("Live site check failed:\n  " + "\n  ".join(problems))
+        return 1
+    print(f"Live site check passed for {site} and {backend}")
+    return 0
+
+
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    commands = {"deploy": deploy, "wait": wait, "check": check, "url": print_url, "set-origin": set_origin}
+    commands = {"deploy": deploy, "wait": wait, "check": check, "url": print_url, "set-origin": set_origin, "live": live}
     if command not in commands:
         print(__doc__)
         sys.exit(2)

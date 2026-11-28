@@ -161,3 +161,64 @@ def test_set_origin_leaves_a_correct_value_alone_so_the_space_does_not_restart(t
 
 def test_set_origin_needs_a_site_url():
     assert deploy_space.set_origin({"HF_TOKEN": "hf_x"}, api=OriginApi()) == 1
+
+
+def test_deployed_site_skips_the_local_dev_server():
+    assert deploy_space.deployed_site("http://localhost:3000, https://sp.vercel.app/") == "https://sp.vercel.app"
+    assert deploy_space.deployed_site("http://localhost:3000") == ""
+    assert deploy_space.deployed_site(None) == ""
+
+
+def healthy_pages(url, timeout=30):
+    return 200, "<title>StudyBuddy</title>"
+
+
+def run_live(api, fetch=healthy_pages, cors_origin="https://site.vercel.app", waited=0, tmp_path=None):
+    env = {"HF_TOKEN": "hf_x"}
+    if tmp_path is not None:
+        env["GITHUB_OUTPUT"] = str(tmp_path / "out.txt")
+        env["GITHUB_STEP_SUMMARY"] = str(tmp_path / "summary.md")
+    return deploy_space.live(
+        env,
+        api=api,
+        request=fake_backend({"status": "ok", "llm_providers": ["groq"]}, cors_origin=cors_origin),
+        fetch=fetch,
+        wait_for_space=lambda e: waited,
+    )
+
+
+def test_live_finds_both_links_from_the_space_and_passes(tmp_path, capsys):
+    api = OriginApi(current="https://site.vercel.app,http://localhost:3000")
+
+    assert run_live(api, tmp_path=tmp_path) == 0
+
+    out = (tmp_path / "out.txt").read_text()
+    assert "site_url=https://site.vercel.app" in out
+    assert "backend_url=https://rohitd-study-pilot.hf.space" in out
+    assert "healthy" in (tmp_path / "summary.md").read_text()
+
+
+def test_live_fails_when_a_page_breaks_or_cors_is_wrong(capsys):
+    api = OriginApi(current="https://site.vercel.app,http://localhost:3000")
+
+    def broken_dashboard(url, timeout=30):
+        return (500, "") if url.endswith("/dashboard") else (200, "StudyBuddy")
+
+    assert run_live(api, fetch=broken_dashboard) == 1
+    assert "/dashboard answered 500" in capsys.readouterr().out
+
+    assert run_live(api, cors_origin="https://other.example") == 1
+    assert "CORS" in capsys.readouterr().out
+
+
+def test_live_reports_a_missing_frontend_and_a_backend_that_never_wakes(capsys):
+    assert run_live(OriginApi(current="http://localhost:3000")) == 1
+    assert "frontend deploy has not run yet" in capsys.readouterr().out
+
+    assert run_live(OriginApi(current="https://site.vercel.app"), waited=1) == 1
+    assert "never came up" in capsys.readouterr().out
+
+
+def test_live_needs_the_hf_token(capsys):
+    assert deploy_space.live({}, api=OriginApi()) == 1
+    assert "HF_TOKEN" in capsys.readouterr().out

@@ -85,6 +85,10 @@ The backend runs on a free Hugging Face Docker Space. Every push to main that ch
 
 The frontend runs on Vercel. Every push to main outside `backend/` runs the Deploy frontend workflow, which works out the Space address, builds the site with `NEXT_PUBLIC_BACKEND_URL` set to it and publishes it with the `VERCEL_TOKEN` repository secret. It then checks that the home and dashboard pages load, writes the site address into `FRONTEND_ORIGIN` on the Space so the backend accepts it, and makes the same CORS preflight and API calls a browser on the site would. Locally `NEXT_PUBLIC_BACKEND_URL` can stay empty, and the app talks to http://127.0.0.1:5005.
 
+### Checking the live site
+
+The Live check workflow runs once a day and again after every green deploy. It finds the Space with `HF_TOKEN`, reads the Vercel address that the frontend deploy wrote into `FRONTEND_ORIGIN` on the Space, wakes the Space if it went to sleep, loads the home and dashboard pages and then makes the same API calls and CORS preflight as the deploy check. A failed run means something on the public link broke, and the daily call also keeps the free Space from going idle. It calls no model, so it costs none of the free tier quota, and until `HF_TOKEN` is saved it only leaves a notice that nothing is live yet. Run `python deploy_space.py live` inside `backend/` with `HF_TOKEN` set to do the same check by hand.
+
 ### A quick tour
 
 1. Open http://localhost:3000 and click **+ Add Source** to upload a PDF, text or markdown file.

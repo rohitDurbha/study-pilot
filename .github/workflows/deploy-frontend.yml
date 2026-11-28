@@ -12,6 +12,7 @@ on:
       - "**.md"
       - ".github/workflows/deploy-backend.yml"
       - ".github/workflows/smoke-llm.yml"
+      - ".github/workflows/live-check.yml"
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,58 @@
+name: Live check
+
+# Loads the live site and calls the live backend the way a visitor would, once
+# a day and after every deploy, so anything that breaks on the public link
+# shows up as a failed run. The daily call also wakes the free Space before it
+# can go idle. No language model is called, so this uses none of the Groq or
+# Gemini free tier quota.
+
+on:
+  schedule:
+    - cron: "17 14 * * *"
+  workflow_run:
+    workflows: ["Deploy backend", "Deploy frontend"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Check the live site and API
+    # After a deploy, only check when the deploy itself went green.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_SPACE_NAME: ${{ vars.HF_SPACE_NAME }}
+    steps:
+      - name: Skip until the site is deployed
+        id: token
+        working-directory: .
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::notice::Nothing is live yet, because the HF_TOKEN repository secret is missing."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.ready == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet huggingface_hub
+        if: steps.token.outputs.ready == 'true'
+      - name: Load the site and call the API
+        if: steps.token.outputs.ready == 'true'
+        run: python deploy_space.py live
