@@ -21,6 +21,14 @@ export interface QuizContentProps {
 }
 
 export default function QuizContent({ data, onQuizComplete }: QuizContentProps) {
+  // Hooks run before the validity check, because React needs the same hooks
+  // in the same order on every render, including the one that shows an error.
+  const questionCount = Array.isArray(data?.questions) ? data.questions.length : 0;
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [selectedOptions, setSelectedOptions] = useState<number[]>(() =>
+    Array(questionCount).fill(-1)
+  );
+  const [showResults, setShowResults] = useState(false);
 
   // Validate that data and questions exist
   const isValidQuizData = data &&
@@ -44,22 +52,17 @@ if (!isValidQuizData) {
             Invalid Quiz Data
           </h2>
           <p className="text-gray-600 dark:text-gray-400">
-            The quiz content couldn't be loaded properly.
+            The quiz content couldn&apos;t be loaded properly.
           </p>
         </div>
       </div>
     </div>
   );
 }
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [selectedOptions, setSelectedOptions] = useState<number[]>(
-    Array(data.questions.length).fill(-1)
-  );
-  const [showResults, setShowResults] = useState(false);
 
   const currentQuestion = data.questions[currentQuestionIndex];
   const isLastQuestion = currentQuestionIndex === data.questions.length - 1;
-  const hasAnswered = selectedOptions[currentQuestionIndex] !== -1;
+  const hasAnswered = (selectedOptions[currentQuestionIndex] ?? -1) !== -1;
 
   const handleSelectOption = (optionIndex: number) => {
     // If already answered, don't allow changing
@@ -104,7 +107,7 @@ if (!isValidQuizData) {
               Question Error
             </h2>
             <p className="text-gray-600">
-              The current question couldn't be loaded.
+              The current question couldn&apos;t be loaded.
             </p>
             <button
               onClick={handleRestartQuiz}

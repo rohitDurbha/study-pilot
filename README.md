@@ -91,9 +91,10 @@ The frontend tests use Vitest and cover the browser logic that decides what the 
 ```bash
 npm test
 npm run typecheck
+npm run lint
 ```
 
-The CI workflow runs both suites, the import check, the MediaPipe version check and a production build on every push and pull request, and it also builds the Space image and calls it the same way the live check does.
+The CI workflow runs both suites, ESLint, the import check, the MediaPipe version check and a production build on every push and pull request, and it also builds the Space image and calls it the same way the live check does.
 
 ### Deploying the backend
 

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "check:mediapipe": "node scripts/check-mediapipe-version.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

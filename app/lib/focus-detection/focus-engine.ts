@@ -373,7 +373,7 @@ export class FocusEngine {
 
     // Approximate gaze center position from iris landmarks
     let gazeX = 0.5;
-    let gazeY = 0.5;
+    const gazeY = 0.5;
     if (landmarks.length >= 478) {
       // Use iris centers relative to eye boundaries
       const rightIris = landmarks[468];

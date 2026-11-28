@@ -23,7 +23,7 @@ function cleanMarkdown(content: string): string {
 
 function prepareForTTS(content: string): string {
   // Split by headings first — add a long pause after each heading
-  let text = content
+  const text = content
     // Convert headings to spoken form with pauses
     .replace(/#{1,6}\s+(.*?)$/gm, '\n\n$1.\n\n')
     // Strip formatting
