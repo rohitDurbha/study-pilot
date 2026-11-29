@@ -1,8 +1,19 @@
 'use client';
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import type { FlipCardSet, MindmapData, MiniGameData, QuizData } from '@/app/lib/api-types';
 
-export async function generateFlashcards(text: string, documentId?: string | null, sectionId?: string | null) {
+/** Reply of the generation routes, which tag the data with the tab it belongs to. */
+export interface Generated<T extends string, D> {
+  type: T;
+  data: D;
+}
+
+export async function generateFlashcards(
+  text: string,
+  documentId?: string | null,
+  sectionId?: string | null,
+): Promise<Generated<'flipcard', FlipCardSet>> {
   const res = await fetch(`${BACKEND_API_URL}/generate-flashcards`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -12,7 +23,11 @@ export async function generateFlashcards(text: string, documentId?: string | nul
   return res.json();
 }
 
-export async function generateQuiz(text: string, documentId?: string | null, sectionId?: string | null) {
+export async function generateQuiz(
+  text: string,
+  documentId?: string | null,
+  sectionId?: string | null,
+): Promise<Generated<'quiz', QuizData>> {
   const res = await fetch(`${BACKEND_API_URL}/generate-quiz`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -22,7 +37,11 @@ export async function generateQuiz(text: string, documentId?: string | null, sec
   return res.json();
 }
 
-export async function generateMindmap(text: string, documentId?: string | null, sectionId?: string | null) {
+export async function generateMindmap(
+  text: string,
+  documentId?: string | null,
+  sectionId?: string | null,
+): Promise<Generated<'mindmap', MindmapData>> {
   const res = await fetch(`${BACKEND_API_URL}/generate-mindmap`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -32,7 +51,11 @@ export async function generateMindmap(text: string, documentId?: string | null, 
   return res.json();
 }
 
-export async function generateMiniGame(text: string, documentId?: string | null, sectionId?: string | null) {
+export async function generateMiniGame(
+  text: string,
+  documentId?: string | null,
+  sectionId?: string | null,
+): Promise<Generated<'mini-game', MiniGameData>> {
   const res = await fetch(`${BACKEND_API_URL}/generate-mini-game`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

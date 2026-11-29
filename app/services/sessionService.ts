@@ -1,8 +1,9 @@
 'use client';
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import type { DocumentListItem, KnowledgeGraph, StudySection } from '@/app/lib/api-types';
 
-export async function getSections(documentId: string) {
+export async function getSections(documentId: string): Promise<{ sections: StudySection[] }> {
   const res = await fetch(`${BACKEND_API_URL}/api/sections/${documentId}`);
   if (!res.ok) throw new Error('Failed to get sections');
   return res.json();
@@ -18,7 +19,7 @@ export async function updateSectionProgress(documentId: string, sectionId: strin
   return res.json();
 }
 
-export async function listDocuments() {
+export async function listDocuments(): Promise<{ documents: DocumentListItem[] }> {
   const res = await fetch(`${BACKEND_API_URL}/api/documents`);
   if (!res.ok) throw new Error('Failed to list documents');
   return res.json();
@@ -46,7 +47,9 @@ export async function createDocument(id: string, filename: string, summary: stri
   return res.json();
 }
 
-export async function getKnowledgeGraph(docId: string) {
+export async function getKnowledgeGraph(
+  docId: string,
+): Promise<{ document_id: string; concepts: string[]; knowledge_graph: KnowledgeGraph | null }> {
   const res = await fetch(`${BACKEND_API_URL}/api/documents/${docId}/graph`);
   if (!res.ok) throw new Error('Failed to get knowledge graph');
   return res.json();

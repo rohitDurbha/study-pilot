@@ -1,6 +1,7 @@
 'use client';
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import type { KnowledgeGraph, QuizPerformance } from '@/app/lib/api-types';
 
 export interface AgentContext {
   documentTitle: string;
@@ -9,8 +10,8 @@ export interface AgentContext {
   contentType: string;
   distractionCount: number;
   sessionDurationMin: number;
-  knowledgeGraph?: any;
-  quizPerformance?: any;
+  knowledgeGraph?: KnowledgeGraph | null;
+  quizPerformance?: QuizPerformance;
 }
 
 // Agent decision endpoints (deterministic, no LLM)

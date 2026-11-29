@@ -2,21 +2,12 @@
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
+import type { QuizData, QuizQuestion } from '@/app/lib/api-types';
 
-export interface QuizQuestion {
-  id: string;
-  question: string;
-  options: string[];
-  correctOptionIndex: number;
-  explanation?: string;
-}
+export type { QuizQuestion };
 
 export interface QuizContentProps {
-  data: {
-    title: string;
-    description?: string;
-    questions: QuizQuestion[];
-  };
+  data: QuizData;
   onQuizComplete?: (score: number, total: number) => void;
 }
 

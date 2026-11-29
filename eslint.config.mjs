@@ -9,10 +9,9 @@ const config = [
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
   {
     rules: {
-      // The imported dashboard and API helpers still pass many untyped
-      // payloads around. Typing them is tracked in ROADMAP.md, so these warn
-      // for now instead of failing the build.
-      '@typescript-eslint/no-explicit-any': 'warn',
+      // Backend payloads are typed in app/lib/api-types.ts, so an untyped
+      // value fails the lint step instead of slipping through.
+      '@typescript-eslint/no-explicit-any': 'error',
     },
   },
 ];

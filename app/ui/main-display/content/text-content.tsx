@@ -4,12 +4,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Volume2, VolumeX, Pause, Play, Loader2 } from 'lucide-react';
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import type { TextData } from '@/app/lib/api-types';
 
 interface TextContentProps {
-  data: {
-    title?: string;
-    content: string;
-  };
+  data: TextData;
   onSectionDone?: () => void;
 }
 

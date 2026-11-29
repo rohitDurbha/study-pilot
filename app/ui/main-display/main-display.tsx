@@ -9,14 +9,11 @@ import MiniGameContent from './content/mini-game-content';
 import MindmapContent from './content/mindmap-content';
 import { Spinner } from '../dashboard/redirect';
 import { BookOpen, Brain, CreditCard, HelpCircle, Gamepad2 } from 'lucide-react';
+import type { ContentData } from '@/app/lib/api-types';
 
 interface MainDisplayProps {
   isLoading?: boolean;
-  contentData?: {
-    type: string;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: any;
-  } | null;
+  contentData?: ContentData | null;
   onUpload?: () => void;
   onContentTypeRequest?: (type: string) => void;
   onQuizComplete?: (score: number, total: number) => void;
@@ -43,7 +40,7 @@ export default function MainDisplay({
 
   useEffect(() => {
     if (contentData?.type) {
-      setActiveTab(contentData.type === 'react' ? 'mini-game' : contentData.type);
+      setActiveTab(contentData.type);
     }
   }, [contentData]);
 
@@ -66,11 +63,8 @@ export default function MainDisplay({
         return <MindmapContent data={contentData.data} />;
       case 'quiz':
         return <QuizContent data={contentData.data} onQuizComplete={onQuizComplete} />;
-      case 'react':
       case 'mini-game':
         return <MiniGameContent data={contentData.data} />;
-      default:
-        return <TextContent data={contentData.data} />;
     }
   };
 

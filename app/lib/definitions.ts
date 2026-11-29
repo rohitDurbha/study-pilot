@@ -10,5 +10,5 @@ export type ContentType =
 export interface ContentUpdate {
   id: string;
   type: ContentType;
-  data: any;
+  data: unknown;
 }

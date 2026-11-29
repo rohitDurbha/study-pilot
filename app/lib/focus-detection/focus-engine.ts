@@ -7,8 +7,13 @@ import type {
   CalibrationData,
 } from './types';
 
-// MediaPipe types — loaded dynamically to avoid SSR/bundler issues with WASM
-type FaceLandmarkerType = any;
+// MediaPipe is loaded with a dynamic import to avoid SSR and bundler issues
+// with its WASM runtime. A type-only import is erased at build time, so it
+// brings in the types without loading the package on the server.
+import type {
+  FaceLandmarker as FaceLandmarkerType,
+  FaceLandmarkerResult,
+} from '@mediapipe/tasks-vision';
 import { DEFAULT_FOCUS_CONFIG } from './types';
 import {
   extractSignals,
@@ -235,7 +240,7 @@ export class FocusEngine {
       }
 
       // Call detectForVideo — wrapped to prevent Next.js dev overlay from catching init errors
-      let result: any;
+      let result: FaceLandmarkerResult | undefined;
       try { result = this.faceLandmarker!.detectForVideo(this.videoElement!, now); } catch { /* skip */ }
 
       if (result?.faceLandmarks && result.faceLandmarks.length > 0) {

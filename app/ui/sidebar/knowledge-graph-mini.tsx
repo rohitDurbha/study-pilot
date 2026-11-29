@@ -2,14 +2,8 @@
 
 import React from 'react';
 import { SectionInfo } from './section-progress';
+import type { Concept } from '@/app/lib/api-types';
 
-interface Concept {
-  id: string;
-  name: string;
-  description: string;
-  importance: number;
-  prerequisites: string[];
-}
 
 interface KnowledgeGraphMiniProps {
   concepts: Concept[];

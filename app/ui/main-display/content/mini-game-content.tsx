@@ -1,18 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-
-interface MiniGameChallenge {
-  task: string;
-  solution: string;
-  uiType: string;
-}
+import type { MiniGameData } from '@/app/lib/api-types';
 
 interface MiniGameContentProps {
-  data: {
-    title: string;
-    challenges: MiniGameChallenge[];
-  };
+  data: MiniGameData;
 }
 
 export default function MiniGameContent({ data }: MiniGameContentProps) {

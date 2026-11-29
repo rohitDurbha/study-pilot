@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import SectionProgressList, { SectionInfo } from './section-progress';
 import KnowledgeGraphMini from './knowledge-graph-mini';
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import type { KnowledgeGraph } from '@/app/lib/api-types';
 
 export interface SavedSource {
   id: string;
@@ -21,7 +22,7 @@ interface SidebarProps {
   sections?: SectionInfo[];
   currentSectionId?: string | null;
   onSectionClick?: (sectionId: string) => void;
-  knowledgeGraph?: any;
+  knowledgeGraph?: KnowledgeGraph | null;
 }
 
 export default function Sidebar({

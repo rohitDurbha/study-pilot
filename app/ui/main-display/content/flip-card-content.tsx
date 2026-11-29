@@ -1,18 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { SAMPLE_FLIP_CARD_DATA } from '@/app/lib/sample-data';
-
-interface FlipCardData {
-  id: string;
-  front: string;
-  back: string;
-}
+import type { FlipCardSet } from '@/app/lib/api-types';
 
 interface FlipCardContentProps {
-  data?: {
-    title?: string;
-    cards?: FlipCardData[];
-  };
+  data?: FlipCardSet;
 }
 
 export default function FlipCardContent({

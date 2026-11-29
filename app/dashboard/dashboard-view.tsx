@@ -12,6 +12,7 @@ import BreakScreen from '@/app/ui/break-screen';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
 import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import type { ContentData, KnowledgeGraph, StudySection, UploadReply } from '@/app/lib/api-types';
 import {
   generateFlashcards,
   generateQuiz,
@@ -62,11 +63,6 @@ function MiniCameraPreview() {
   );
 }
 
-interface ContentData {
-  type: string;
-  data: any;
-}
-
 interface AgentMessage {
   message: string;
   buttons: { label: string; action: string; section_id?: string; content_type?: string }[];
@@ -93,11 +89,11 @@ export default function Dashboard() {
   const [focusScore, setFocusScore] = useState(0);
 
   const summaryTextRef = useRef('');
-  const sectionsDataRef = useRef<any[]>([]);
+  const sectionsDataRef = useRef<StudySection[]>([]);
   const focusLowSince = useRef<number | null>(null);
   const focusHistoryRef = useRef<{ score: number; timestamp: number }[]>([]);
   const activityTrackerRef = useRef<ActivityTracker | null>(null);
-  const [knowledgeGraph, setKnowledgeGraph] = useState<any>(null);
+  const [knowledgeGraph, setKnowledgeGraph] = useState<KnowledgeGraph | null>(null);
 
   // Start activity tracker on mount
   useEffect(() => {
@@ -122,9 +118,9 @@ export default function Dashboard() {
       const res = await getSections(docId);
       const secs = res.sections || [];
 
-      setSections(secs.map((s: any) => ({
+      setSections(secs.map((s) => ({
         id: s.id, title: s.title, order: s.order,
-        status: s.status, quiz_score: s.quiz_score, concepts: s.concepts || [],
+        status: s.status || 'not_started', quiz_score: s.quiz_score, concepts: s.concepts || [],
       })));
       sectionsDataRef.current = secs;
 
@@ -169,7 +165,7 @@ export default function Dashboard() {
 
     listDocuments().then(res => {
       if (res.documents?.length > 0) {
-        setSources(res.documents.map((d: any) => ({
+        setSources(res.documents.map((d) => ({
           id: d.id, filename: d.filename, isActive: false,
         })));
         loadDocument(res.documents[0].id);
@@ -178,9 +174,9 @@ export default function Dashboard() {
   }, [loadDocument]);
 
   // Load a specific section's content
-  const loadSection = useCallback((sectionId: string, allSections?: any[]) => {
+  const loadSection = useCallback((sectionId: string, allSections?: StudySection[]) => {
     const secs = allSections || sectionsDataRef.current;
-    const section = secs.find((s: any) => s.id === sectionId);
+    const section = secs.find((s) => s.id === sectionId);
     if (!section) return;
 
     setCurrentSectionId(sectionId);
@@ -214,18 +210,19 @@ export default function Dashboard() {
 
     try {
       const response = await sendFile(file, `${BACKEND_API_URL}/upload`);
-      const result = await response.json();
+      const result: UploadReply = await response.json();
 
       if (result.data?.sections) {
         const docId = result.id;
         const secs = result.data.sections;
 
         setDocumentId(docId);
-        setSections(secs.map((s: any) => ({
+        setSections(secs.map((s) => ({
           id: s.id, title: s.title, order: s.order,
-          status: s.status || 'not_started', quiz_score: null,
+          status: s.status || 'not_started', quiz_score: null, concepts: s.concepts || [],
         })));
         sectionsDataRef.current = secs;
+        setKnowledgeGraph(result.data.knowledge_graph ?? null);
         setSources(prev => [
           { id: docId, filename: file.name, isActive: true },
           ...prev.map(s => ({ ...s, isActive: false })),
@@ -279,7 +276,7 @@ export default function Dashboard() {
     }
 
     if (type === 'text') {
-      const section = sectionsDataRef.current.find((s: any) => s.id === currentSectionId);
+      const section = sectionsDataRef.current.find((s) => s.id === currentSectionId);
       if (section) {
         setCurrentContentType('text');
         setCurrentData({ type: 'text', data: { title: section.title, content: section.content } });
@@ -290,7 +287,7 @@ export default function Dashboard() {
     setIsLoading(true);
     setCurrentContentType(type);
     try {
-      let generated = null;
+      let generated: ContentData | null = null;
       switch (type) {
         case 'flipcard': generated = await generateFlashcards(summaryTextRef.current, documentId, currentSectionId); break;
         case 'quiz': generated = await generateQuiz(summaryTextRef.current, documentId, currentSectionId); break;
@@ -298,7 +295,7 @@ export default function Dashboard() {
         case 'mini-game': generated = await generateMiniGame(summaryTextRef.current, documentId, currentSectionId); break;
       }
       if (generated) {
-        setCurrentData({ type: generated.type || type, data: generated.data });
+        setCurrentData(generated);
       }
     } catch (err) {
       console.error('Content generation failed:', err);
@@ -322,7 +319,7 @@ export default function Dashboard() {
 
     // Agent suggests next step
     if (pct >= 0.7) {
-      const currentIdx = sectionsDataRef.current.findIndex((s: any) => s.id === currentSectionId);
+      const currentIdx = sectionsDataRef.current.findIndex((s) => s.id === currentSectionId);
       const next = sectionsDataRef.current[currentIdx + 1];
       setAgentMessage({
         message: `${score}/${total} correct! Section mastered. ${next ? `Ready for "${next.title}"?` : 'All sections complete!'}`,
@@ -352,7 +349,7 @@ export default function Dashboard() {
     ));
 
     // Agent suggests next step
-    const currentIdx = sectionsDataRef.current.findIndex((s: any) => s.id === currentSectionId);
+    const currentIdx = sectionsDataRef.current.findIndex((s) => s.id === currentSectionId);
     const next = sectionsDataRef.current[currentIdx + 1];
 
     setAgentMessage({
@@ -375,7 +372,7 @@ export default function Dashboard() {
         if (data?.section_id) loadSection(data.section_id);
         break;
       case 'next_section': {
-        const currentIdx = sectionsDataRef.current.findIndex((s: any) => s.id === currentSectionId);
+        const currentIdx = sectionsDataRef.current.findIndex((s) => s.id === currentSectionId);
         const next = sectionsDataRef.current[currentIdx + 1];
         if (next) loadSection(next.id);
         break;
@@ -473,7 +470,7 @@ export default function Dashboard() {
         handleContentTypeRequest(command);
         break;
       case 'next_section': {
-        const idx = sectionsDataRef.current.findIndex((s: any) => s.id === currentSectionId);
+        const idx = sectionsDataRef.current.findIndex((s) => s.id === currentSectionId);
         const next = sectionsDataRef.current[idx + 1];
         if (next) loadSection(next.id);
         break;

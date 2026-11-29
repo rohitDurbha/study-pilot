@@ -12,17 +12,10 @@ import ReactFlow, {
 } from 'reactflow';
 import dagre from 'dagre';
 import 'reactflow/dist/style.css';
-
-interface MindmapNode {
-  title: string;
-  children?: MindmapNode[];
-}
+import type { MindmapData, MindmapNode } from '@/app/lib/api-types';
 
 interface MindmapContentProps {
-  data: {
-    title: string;
-    root: MindmapNode;
-  };
+  data: MindmapData;
 }
 
 let nodeCounter = 0;
@@ -75,8 +68,8 @@ function flattenTree(
         padding: '10px 14px',
         fontSize: '11px',
         fontWeight: '500',
-        whiteSpace: 'pre-line' as any,
-        textAlign: 'left' as any,
+        whiteSpace: 'pre-line',
+        textAlign: 'left',
         lineHeight: '1.5',
         maxWidth: '220px',
         boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
@@ -98,7 +91,7 @@ function flattenTree(
         fontSize: isRoot ? '14px' : '12px',
         fontWeight: isRoot ? '700' : '500',
         maxWidth: '180px',
-        textAlign: 'center' as any,
+        textAlign: 'center',
         boxShadow: '0 2px 6px rgba(0,0,0,0.12)',
       },
     });
