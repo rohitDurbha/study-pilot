@@ -38,6 +38,8 @@ cp .env.example .env    # then put your Groq or Gemini key in .env
 python3 main.py
 ```
 
+The pages and the API both start without a model key, but uploads, generated content and chat need one. Without a key, or when every provider is rate limited, those routes answer HTTP 503 with `"reason": "model_unavailable"` and the dashboard shows the reason in the agent card, along with the backend's explanation when a file is refused for its type or size.
+
 To confirm the install worked before you start the server, run `python3 check_imports.py` in the same folder. It imports every backend module and prints which ones failed and why. Every module should print `ok`, because none of the requirements pull in PyTorch or a separate vector database any more.
 
 ### Language model providers

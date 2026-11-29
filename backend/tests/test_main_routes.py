@@ -77,13 +77,14 @@ def test_chat_route_without_a_session(client, replies):
     assert calls[0]["messages"] == []
 
 
-def test_missing_provider_keys_surface_as_a_server_error(client, monkeypatch):
+def test_missing_provider_keys_surface_as_model_unavailable(client, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     resp = client.post("/api/agent/recap", json={"documentTitle": "Biology"})
 
-    assert resp.status_code == 500
+    assert resp.status_code == 503
+    assert resp.get_json()["reason"] == "model_unavailable"
     assert "GROQ_API_KEY or GEMINI_API_KEY" in resp.get_json()["error"]
 
 

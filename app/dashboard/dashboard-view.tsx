@@ -10,7 +10,7 @@ import AgentCard from '@/app/ui/agent/agent-card';
 import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
-import { sendFile } from '@/app/services/send-file';
+import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import {
   generateFlashcards,
@@ -245,9 +245,20 @@ export default function Dashboard() {
         if (secs.length > 0) {
           loadSection(secs[0].id, secs);
         }
+      } else {
+        setAgentMessage({
+          message: 'The file was read, but no study sections came back. Please try another file.',
+          buttons: [],
+        });
       }
     } catch (error) {
       console.error('Error uploading:', error);
+      setAgentMessage({
+        message: error instanceof UploadError
+          ? error.message
+          : 'Something went wrong while setting up this document. Please try again.',
+        buttons: [],
+      });
     } finally {
       setIsLoading(false);
     }

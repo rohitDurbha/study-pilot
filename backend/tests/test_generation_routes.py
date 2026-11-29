@@ -243,3 +243,44 @@ def test_health_lists_the_providers_with_a_key_without_calling_them(client, monk
 
     assert resp.status_code == 200
     assert resp.get_json() == {"status": "ok", "llm_providers": ["groq"]}
+
+
+def test_upload_without_a_model_key_gets_a_clear_503(client, monkeypatch):
+    for key in ("GROQ_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+
+    resp = client.post(
+        "/upload",
+        data={"file": (io.BytesIO(b"# Notes\n\nPlants use light."), "notes.md")},
+        content_type="multipart/form-data",
+    )
+
+    assert resp.status_code == 503
+    body = resp.get_json()
+    assert body["reason"] == "model_unavailable"
+    assert "GROQ_API_KEY" in body["error"]
+
+
+def test_generation_routes_answer_503_when_every_provider_fails(client, monkeypatch):
+    def failing_generate(prompt=None, **kwargs):
+        raise llm.LLMError("Every provider failed. groq: HTTP 429; gemini: HTTP 429")
+
+    monkeypatch.setattr(llm, "generate", failing_generate)
+
+    resp = client.post("/generate-quiz", json={"text": "Plants use light to make sugar."})
+
+    assert resp.status_code == 503
+    assert resp.get_json()["reason"] == "model_unavailable"
+    assert "429" in resp.get_json()["error"]
+
+
+def test_other_generation_errors_stay_500(client, monkeypatch):
+    def broken_generate(prompt=None, **kwargs):
+        raise ValueError("bad state")
+
+    monkeypatch.setattr(llm, "generate", broken_generate)
+
+    resp = client.post("/generate-quiz", json={"text": "Plants use light to make sugar."})
+
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "bad state"}

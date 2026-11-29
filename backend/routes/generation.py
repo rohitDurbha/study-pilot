@@ -11,7 +11,7 @@ from flask import Blueprint, jsonify, request
 
 import database
 from database import Document, DocumentSection, SectionProgress
-from routes.common import ask_llm, extract_json, get_cached_content, json_body, save_content_cache
+from routes.common import ask_llm, error_reply, extract_json, get_cached_content, json_body, save_content_cache
 from web_config import UploadRejected, classify_upload
 
 generation_bp = Blueprint("generation", __name__)
@@ -119,7 +119,7 @@ def upload_pdf():
 
     except Exception as e:
         logging.exception("Error processing upload")
-        return jsonify({"error": "Server error", "details": str(e)}), 500
+        return error_reply(e)
 
 
 
@@ -172,7 +172,7 @@ Return as a raw JSON array only:
 
     except Exception as e:
         logging.exception("Error generating flashcards")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @generation_bp.route("/generate-quiz", methods=["POST"])
@@ -234,7 +234,7 @@ Return as a raw JSON array only:
 
     except Exception as e:
         logging.exception("Error generating quiz")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @generation_bp.route("/generate-mindmap", methods=["POST"])
@@ -288,7 +288,7 @@ Return ONLY valid JSON in this exact format, no explanation:
 
     except Exception as e:
         logging.exception("Error generating mindmap")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @generation_bp.route("/generate-mini-game", methods=["POST"])
@@ -340,4 +340,4 @@ Return ONLY valid JSON in this exact format, no explanation:
 
     except Exception as e:
         logging.exception("Error generating mini-game")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)

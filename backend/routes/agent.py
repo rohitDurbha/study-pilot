@@ -14,7 +14,7 @@ import agent_engine
 import database
 import study_agent
 from database import ChatMessage, StudySession
-from routes.common import json_body
+from routes.common import error_reply, json_body
 
 agent_bp = Blueprint("agent", __name__)
 
@@ -96,7 +96,7 @@ def agent_chat():
 
     except Exception as e:
         logging.exception("Error in agent chat")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @agent_bp.route("/api/agent/history/<session_id>", methods=["GET"])
@@ -130,7 +130,7 @@ def agent_recap():
 
     except Exception as e:
         logging.exception("Error generating recap")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @agent_bp.route("/api/agent/decide/welcome", methods=["POST"])

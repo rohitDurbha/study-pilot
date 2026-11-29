@@ -5,6 +5,8 @@ content cache stores generated flashcards, quizzes, mind maps and mini games so
 the same section is not sent to the model twice.
 """
 
+from flask import jsonify
+
 import database
 import llm
 from database import GeneratedContent
@@ -14,6 +16,7 @@ __all__ = [
     "DEFAULT_MAX_TOKENS",
     "ask_llm",
     "ask_llm_with_pdf",
+    "error_reply",
     "extract_json",
     "get_cached_content",
     "json_body",
@@ -31,6 +34,19 @@ def ask_llm(prompt: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> str:
 def ask_llm_with_pdf(pdf_bytes: bytes, prompt: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> str:
     """Send a PDF and a prompt. Groq gets the extracted text, Gemini reads the PDF itself."""
     return llm.generate_text(prompt, pdf_bytes=pdf_bytes, max_tokens=max_tokens)
+
+
+def error_reply(exc: Exception, status: int = 500):
+    """Turn an exception from a route into a JSON error response.
+
+    When no language model could answer, because no key is set or every
+    provider failed or hit its rate limit, the reply is a 503 that says so.
+    That is a temporary state the student can retry, not a bug in the request.
+    Anything else keeps the given status.
+    """
+    if isinstance(exc, llm.LLMError):
+        return jsonify({"error": str(exc), "reason": "model_unavailable"}), 503
+    return jsonify({"error": str(exc)}), status
 
 
 def get_cached_content(document_id: str, content_type: str, section_id: str = None):

@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 import agent_engine
 import database
 import knowledge_graph
+import llm
 import main
 import study_agent
 from routes import media
@@ -320,3 +321,18 @@ def test_a_missing_or_broken_body_is_a_clear_400(client, path):
         assert resp.status_code == 400
         assert resp.is_json
         assert "JSON" in resp.get_json()["error"]
+
+
+def test_agent_chat_and_recap_answer_503_when_no_model_can_reply(client, db_session, monkeypatch):
+    def no_model(**kwargs):
+        raise llm.LLMError("No language model provider is configured. Set GROQ_API_KEY or GEMINI_API_KEY.")
+
+    monkeypatch.setattr(study_agent, "chat_with_agent", no_model)
+    monkeypatch.setattr(study_agent, "generate_distraction_recap", no_model)
+
+    chat = client.post("/api/agent/chat", json={"message": "Hi"})
+    recap = client.post("/api/agent/recap", json={"documentTitle": "Bio"})
+
+    for resp in (chat, recap):
+        assert resp.status_code == 503
+        assert resp.get_json()["reason"] == "model_unavailable"
