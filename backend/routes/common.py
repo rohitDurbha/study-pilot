@@ -5,11 +5,13 @@ content cache stores generated flashcards, quizzes, mind maps and mini games so
 the same section is not sent to the model twice.
 """
 
+import logging
+
 from flask import jsonify
 
 import database
 import llm
-from database import GeneratedContent
+from database import Document, DocumentSection, GeneratedContent
 from json_reply import extract_json, json_body
 
 __all__ = [
@@ -65,11 +67,27 @@ def get_cached_content(document_id: str, content_type: str, section_id: str = No
     return cached.content_json if cached else None
 
 
+def row_exists(db, model, ident) -> bool:
+    """True when a row with this primary key is stored."""
+    return ident is not None and db.get(model, ident) is not None
+
+
 def save_content_cache(document_id: str, content_type: str, content_json, section_id: str = None):
-    """Save generated content to cache."""
+    """Save generated content to cache.
+
+    The database checks foreign keys (Turso always does), so content for a
+    document or section that is no longer stored, for example after the Space
+    restarted without durable storage, is returned to the user but not cached.
+    """
     if not document_id:
         return
     db = database.SessionLocal()
+    if not row_exists(db, Document, document_id) or (
+        section_id and not row_exists(db, DocumentSection, section_id)
+    ):
+        db.close()
+        logging.info("Not caching %s for %s/%s, it is not stored", content_type, document_id, section_id)
+        return
     db.add(GeneratedContent(
         document_id=document_id,
         section_id=section_id,

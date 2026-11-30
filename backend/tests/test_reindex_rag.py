@@ -3,11 +3,10 @@
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import database
+from conftest import fresh_engine
 import embeddings
 import rag_pipeline
 import reindex_rag
@@ -24,10 +23,7 @@ class CountingEmbedder:
 
 @pytest.fixture
 def db(monkeypatch):
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    database.Base.metadata.create_all(engine)
+    engine = fresh_engine()
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
     embeddings.set_embedder(CountingEmbedder())
     yield database

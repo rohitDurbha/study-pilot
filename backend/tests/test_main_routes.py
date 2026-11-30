@@ -89,10 +89,9 @@ def test_missing_provider_keys_surface_as_model_unavailable(client, monkeypatch)
 
 
 def test_rag_reindex_route_stores_chunks_in_sqlite(client, monkeypatch):
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
 
+    from conftest import fresh_engine
     import database
     import embeddings
 
@@ -101,10 +100,7 @@ def test_rag_reindex_route_stores_chunks_in_sqlite(client, monkeypatch):
             for text in texts:
                 yield [text.lower().count("a") + 1, text.lower().count("e") + 1]
 
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    database.Base.metadata.create_all(engine)
+    engine = fresh_engine()
     Session = sessionmaker(bind=engine)
     monkeypatch.setattr(database, "SessionLocal", Session)
     embeddings.set_embedder(LetterEmbedder())

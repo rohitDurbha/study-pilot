@@ -4,11 +4,10 @@ import io
 import json
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import database
+from conftest import fresh_engine
 import embeddings
 import llm
 import main
@@ -38,10 +37,7 @@ def replies(monkeypatch):
 @pytest.fixture
 def db_session(monkeypatch):
     """Point the routes at a fresh in-memory SQLite database."""
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    database.Base.metadata.create_all(engine)
+    engine = fresh_engine()
     Session = sessionmaker(bind=engine)
     monkeypatch.setattr(database, "SessionLocal", Session)
     yield Session
@@ -104,6 +100,11 @@ def test_mindmap_and_mini_game_pass_the_model_json_through(client, replies):
 
 def test_generated_content_is_cached_per_document_and_section(client, replies, db_session):
     queue, prompts = replies
+    db = db_session()
+    db.add(database.Document(id="doc-1", filename="notes.md"))
+    db.add(database.DocumentSection(id="section-1", document_id="doc-1", title="Cells", section_order=0))
+    db.commit()
+    db.close()
     queue.append(json.dumps([{"front": "Mitosis", "back": "Cell division."}]))
     body = {"text": "Cell cycle", "document_id": "doc-1", "section_id": "section-1"}
 
@@ -118,6 +119,21 @@ def test_generated_content_is_cached_per_document_and_section(client, replies, d
     assert db.query(database.GeneratedContent).filter_by(
         document_id="doc-1", section_id="section-1", content_type="flipcard"
     ).count() == 1
+    db.close()
+
+
+def test_content_for_a_document_that_is_not_stored_is_returned_but_not_cached(client, replies, db_session):
+    queue, prompts = replies
+    queue.extend([json.dumps([{"front": "A", "back": "B"}])] * 2)
+    body = {"text": "Cell cycle", "document_id": "gone", "section_id": "gone-s0"}
+
+    first = client.post("/generate-flashcards", json=body)
+    second = client.post("/generate-flashcards", json=body)
+
+    assert first.status_code == second.status_code == 200
+    assert len(prompts) == 2
+    db = db_session()
+    assert db.query(database.GeneratedContent).count() == 0
     db.close()
 
 
@@ -242,7 +258,7 @@ def test_health_lists_the_providers_with_a_key_without_calling_them(client, monk
     resp = client.get("/health")
 
     assert resp.status_code == 200
-    assert resp.get_json() == {"status": "ok", "llm_providers": ["groq"]}
+    assert resp.get_json() == {"status": "ok", "llm_providers": ["groq"], "storage": "container"}
 
 
 def test_upload_without_a_model_key_gets_a_clear_503(client, monkeypatch):

@@ -1,27 +1,102 @@
 import os
+from urllib.parse import urlsplit
 from datetime import datetime
-from sqlalchemy import create_engine, Column, String, Text, Float, Integer, DateTime, JSON, ForeignKey, LargeBinary
+from sqlalchemy import create_engine, event, make_url, Column, String, Text, Float, Integer, DateTime, JSON, ForeignKey, LargeBinary
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "studybuddy.db")
 
 
-def database_url(environ=None) -> str:
-    """Return DATABASE_URL when it is set, otherwise the local SQLite file.
+def libsql_url(url: str) -> str:
+    """Turn the URL Turso prints into the SQLAlchemy URL of the libsql dialect.
 
-    Free containers lose local files when they restart, so a hosted copy can
-    point DATABASE_URL at durable storage without any code change.
+    Turso shows databases as libsql://name-org.turso.io, which the dialect
+    expects as sqlite+libsql://name-org.turso.io?secure=true. A plain http://
+    URL (a local libsql server, as CI uses) stays unencrypted. A URL already in
+    SQLAlchemy form is returned unchanged.
+    """
+    url = url.strip()
+    if url.startswith("sqlite+libsql://"):
+        return url
+    parsed = urlsplit(url)
+    if parsed.scheme in ("libsql", "https", "wss"):
+        secure = "true"
+    elif parsed.scheme in ("http", "ws"):
+        secure = "false"
+    else:
+        raise ValueError(f"TURSO_DATABASE_URL must start with libsql://, https:// or http://, got {url!r}")
+    if not parsed.netloc:
+        raise ValueError(f"TURSO_DATABASE_URL has no host: {url!r}")
+    return f"sqlite+libsql://{parsed.netloc}{parsed.path.rstrip('/')}?secure={secure}"
+
+
+def database_url(environ=None) -> str:
+    """Return the database to use, in this order.
+
+    1. DATABASE_URL, any SQLAlchemy URL.
+    2. TURSO_DATABASE_URL, a Turso (libsql) database, with TURSO_AUTH_TOKEN.
+    3. The local SQLite file next to this module.
+
+    Free containers lose local files when they restart, so the hosted copy
+    points TURSO_DATABASE_URL at durable storage without any code change.
     """
     environ = os.environ if environ is None else environ
-    return (environ.get("DATABASE_URL") or "").strip() or f"sqlite:///{DB_PATH}"
+    explicit = (environ.get("DATABASE_URL") or "").strip()
+    if explicit:
+        return explicit
+    turso = (environ.get("TURSO_DATABASE_URL") or "").strip()
+    if turso:
+        return libsql_url(turso)
+    return f"sqlite:///{DB_PATH}"
 
 
-def make_engine(url: str):
+def is_remote(url) -> bool:
+    """True when the database lives outside the container, so it survives restarts."""
+    parsed = make_url(url)
+    return parsed.host is not None or not parsed.drivername.startswith("sqlite")
+
+
+def enforce_foreign_keys(engine):
+    """Turn on SQLite foreign key checks for every new connection.
+
+    libsql (Turso) checks foreign keys by default while Python's sqlite3 does
+    not, so the local database enforces them too and a row whose parent is
+    missing fails in tests the same way it would on the live site.
+    """
+    @event.listens_for(engine, "connect")
+    def _on_connect(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    return engine
+
+
+def make_engine(url: str, environ=None):
+    environ = os.environ if environ is None else environ
+    if url.startswith("sqlite+libsql"):
+        # The libsql driver takes no timeout argument. Turso needs the auth
+        # token, while a local libsql server or file accepts an empty one.
+        connect_args = {
+            "check_same_thread": False,
+            "auth_token": (environ.get("TURSO_AUTH_TOKEN") or "").strip(),
+        }
+        # Remote connections can be closed by the server while idle, so check
+        # them before use instead of failing the next request.
+        engine = create_engine(url, echo=False, connect_args=connect_args, pool_pre_ping=is_remote(url))
+        # SQLAlchemy wraps LargeBinary values (the RAG vectors) with the
+        # driver's Binary type, which libsql_experimental does not define.
+        # Plain bytes is what the driver stores as a BLOB.
+        if not hasattr(engine.dialect.dbapi, "Binary"):
+            engine.dialect.dbapi.Binary = bytes
+        return engine
     # gunicorn serves requests from several threads, so SQLite connections
     # may be used outside the thread that opened them and should wait a little
     # for a writer instead of failing with "database is locked".
-    connect_args = {"check_same_thread": False, "timeout": 30} if url.startswith("sqlite") else {}
-    return create_engine(url, echo=False, connect_args=connect_args)
+    if not url.startswith("sqlite"):
+        return create_engine(url, echo=False)
+    engine = create_engine(url, echo=False, connect_args={"check_same_thread": False, "timeout": 30})
+    return enforce_foreign_keys(engine)
 
 
 engine = make_engine(database_url())

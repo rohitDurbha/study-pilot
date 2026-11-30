@@ -46,9 +46,12 @@ def agent_chat():
             session = db.query(StudySession).filter(StudySession.id == session_id).first()
             if session:
                 document_id = session.document_id
-
-            db.add(ChatMessage(session_id=session_id, role="user", content=user_message))
-            db.commit()
+                db.add(ChatMessage(session_id=session_id, role="user", content=user_message))
+                db.commit()
+            else:
+                # A session that is no longer stored still gets an answer,
+                # but there is nowhere to keep the history.
+                session_id = None
             db.close()
 
         sources = []

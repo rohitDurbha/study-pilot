@@ -4,6 +4,9 @@ requests>=2.31
 pypdf>=4.0
 python-dotenv>=1.0
 sqlalchemy>=2.0
+# libsql dialect for Turso (database.py), pinned because the driver is pre 1.0.
+sqlalchemy-libsql==0.2.0
+libsql-experimental==0.0.55
 edge-tts>=7.0
 fastembed>=0.5
 numpy>=1.26

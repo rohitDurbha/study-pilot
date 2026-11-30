@@ -26,14 +26,21 @@ CORS(app, resources={r"/*": {"origins": allowed_origins()}})
 
 @app.route("/health", methods=["GET"])
 def health():
-    """Report that the server is up and which model providers have a key, without calling them."""
+    """Report that the server is up, which model providers have a key and where data is kept.
+
+    Nothing is called, so the check spends no model quota. "storage" is
+    "durable" when the database lives outside the container (Turso) and
+    "container" when uploads are lost on the next restart.
+    """
+    import database
     import llm
 
     try:
         providers = list(llm.load_config().active_providers)
     except llm.LLMError:
         providers = []
-    return jsonify({"status": "ok", "llm_providers": providers})
+    storage = "durable" if database.is_remote(database.engine.url) else "container"
+    return jsonify({"status": "ok", "llm_providers": providers, "storage": storage})
 
 
 @app.errorhandler(RequestEntityTooLarge)

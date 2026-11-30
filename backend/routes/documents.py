@@ -173,6 +173,12 @@ def update_progress(document_id, section_id):
         status = data.get("status", "in_progress")
         quiz_score = data.get("quiz_score")
 
+        db = database.SessionLocal()
+        section = db.get(DocumentSection, section_id)
+        db.close()
+        if section is None or section.document_id != document_id:
+            return jsonify({"error": "Section not found", "reason": "section_not_found"}), 404
+
         agent_engine.update_section_progress(document_id, section_id, status, quiz_score)
 
         return jsonify({"ok": True})

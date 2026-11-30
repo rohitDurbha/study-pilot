@@ -3,12 +3,11 @@
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import agent_engine
 import database
+from conftest import fresh_engine
 import knowledge_graph
 import llm
 import main
@@ -26,10 +25,7 @@ def client():
 @pytest.fixture
 def db_session(monkeypatch):
     """Point every route at a fresh in-memory SQLite database."""
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    database.Base.metadata.create_all(engine)
+    engine = fresh_engine()
     Session = sessionmaker(bind=engine)
     monkeypatch.setattr(database, "SessionLocal", Session)
     yield Session
@@ -94,7 +90,15 @@ def test_a_failed_knowledge_graph_still_stores_the_document(client, db_session, 
     assert resp.get_json()["id"].startswith("doc-")
 
 
+def add_document(db_session, doc_id="doc-1"):
+    db = db_session()
+    db.add(database.Document(id=doc_id, filename="notes.md"))
+    db.commit()
+    db.close()
+
+
 def test_sections_report_their_progress(client, db_session, monkeypatch):
+    add_document(db_session)
     db = db_session()
     db.add(database.DocumentSection(id="s2", document_id="doc-1", title="Two", content="b", section_order=1))
     db.add(database.DocumentSection(id="s1", document_id="doc-1", title="One", content="a", section_order=0))
@@ -115,10 +119,23 @@ def test_sections_report_their_progress(client, db_session, monkeypatch):
     assert calls == [("doc-1", "s2", "in_progress", None)]
 
 
+def test_progress_for_a_section_that_is_not_stored_answers_404(client, db_session, monkeypatch):
+    add_document(db_session)
+    calls = []
+    monkeypatch.setattr(agent_engine, "update_section_progress", lambda *args: calls.append(args))
+
+    resp = client.post("/api/sections/doc-1/gone/progress", json={"status": "completed"})
+
+    assert resp.status_code == 404
+    assert resp.get_json()["reason"] == "section_not_found"
+    assert calls == []
+
+
 # Sessions
 
 
 def test_a_session_records_focus_and_distractions_and_reports_analytics(client, db_session):
+    add_document(db_session)
     session_id = client.post("/api/sessions", json={"document_id": "doc-1"}).get_json()["id"]
 
     db = db_session()
@@ -155,6 +172,26 @@ def test_unknown_sessions_answer_404(client, db_session):
     assert client.get("/api/sessions/latest").get_json() == {"found": False}
 
 
+def test_events_for_a_session_that_is_not_stored_answer_404(client, db_session):
+    # After a restart without durable storage the browser can still hold an
+    # old session id. The database refuses orphan rows, so the API says why.
+    focus = client.post("/api/sessions/gone/focus", json={"events": [{"score": 80}]})
+    distraction = client.post("/api/sessions/gone/distraction", json={"duration_sec": 5})
+
+    assert focus.status_code == distraction.status_code == 404
+    assert focus.get_json()["reason"] == "session_not_found"
+    db = db_session()
+    assert db.query(database.FocusEvent).count() == db.query(database.DistractionEvent).count() == 0
+    db.close()
+
+
+def test_a_session_for_a_document_that_is_not_stored_answers_404(client, db_session):
+    resp = client.post("/api/sessions", json={"document_id": "gone"})
+
+    assert resp.status_code == 404
+    assert resp.get_json()["reason"] == "document_not_found"
+
+
 def test_focus_events_must_be_a_list(client, db_session):
     resp = client.post("/api/sessions/s/focus", json={"events": "lots"})
     assert resp.status_code == 400
@@ -172,6 +209,7 @@ def test_agent_chat_saves_history_and_uses_rag_when_asked(client, db_session, mo
 
     monkeypatch.setattr(study_agent, "chat_with_agent_rag", fake_rag)
 
+    add_document(db_session)
     db = db_session()
     db.add(database.StudySession(id="sess-1", document_id="doc-1", started_at=datetime.utcnow()))
     db.commit()
@@ -195,6 +233,18 @@ def test_agent_chat_saves_history_and_uses_rag_when_asked(client, db_session, mo
         {"role": "user", "content": "What is osmosis?"},
         {"role": "assistant", "content": "From the notes."},
     ]
+
+
+def test_agent_chat_for_a_session_that_is_not_stored_still_answers(client, db_session, monkeypatch):
+    monkeypatch.setattr(study_agent, "chat_with_agent", lambda **kwargs: "Hello again.")
+
+    resp = client.post("/api/agent/chat", json={"message": "Hi", "sessionId": "gone"})
+
+    assert resp.status_code == 200
+    assert resp.get_json()["response"] == "Hello again."
+    db = db_session()
+    assert db.query(database.ChatMessage).count() == 0
+    db.close()
 
 
 def test_agent_chat_without_a_session_uses_full_context(client, db_session, monkeypatch):

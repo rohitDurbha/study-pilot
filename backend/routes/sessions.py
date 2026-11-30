@@ -12,7 +12,7 @@ from flask import Blueprint, jsonify
 
 import database
 from database import ContentTransition, DistractionEvent, FocusEvent, StudySession
-from routes.common import json_body
+from routes.common import json_body, row_exists
 
 sessions_bp = Blueprint("sessions", __name__)
 
@@ -45,6 +45,9 @@ def create_session():
         document_id = data.get("document_id")
 
         db = database.SessionLocal()
+        if document_id and not row_exists(db, database.Document, document_id):
+            db.close()
+            return jsonify({"error": "Document not found", "reason": "document_not_found"}), 404
         session = StudySession(
             id=session_id,
             document_id=document_id,
@@ -70,6 +73,9 @@ def record_focus_events(session_id):
         return jsonify({"error": "events must be a list"}), 400
     try:
         db = database.SessionLocal()
+        if not row_exists(db, StudySession, session_id):
+            db.close()
+            return jsonify({"error": "Session not found", "reason": "session_not_found"}), 404
         for event in events:
             if not isinstance(event, dict):
                 continue
@@ -96,16 +102,16 @@ def record_distraction(session_id):
     data = json_body()
     try:
         db = database.SessionLocal()
-        de = DistractionEvent(
+        session = db.get(StudySession, session_id)
+        if not session:
+            db.close()
+            return jsonify({"error": "Session not found", "reason": "session_not_found"}), 404
+        db.add(DistractionEvent(
             session_id=session_id,
             started_at=datetime.utcnow(),
             duration_sec=data.get("duration_sec", 0),
-        )
-        db.add(de)
-
-        session = db.query(StudySession).filter(StudySession.id == session_id).first()
-        if session:
-            session.distraction_count = (session.distraction_count or 0) + 1
+        ))
+        session.distraction_count = (session.distraction_count or 0) + 1
         db.commit()
         db.close()
 

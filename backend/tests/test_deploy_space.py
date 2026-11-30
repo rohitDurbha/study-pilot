@@ -222,3 +222,30 @@ def test_live_reports_a_missing_frontend_and_a_backend_that_never_wakes(capsys):
 def test_live_needs_the_hf_token(capsys):
     assert deploy_space.live({}, api=OriginApi()) == 1
     assert "HF_TOKEN" in capsys.readouterr().out
+
+
+def test_deploy_copies_the_turso_settings_as_space_secrets():
+    api = FakeApi()
+    env = {
+        "HF_TOKEN": "hf_x",
+        "GEMINI_API_KEY": "g_x",
+        "TURSO_DATABASE_URL": "libsql://study-pilot-rohit.turso.io",
+        "TURSO_AUTH_TOKEN": "tok",
+    }
+
+    assert deploy_space.deploy(env, api=api) == 0
+
+    assert ("secret", "TURSO_DATABASE_URL") in api.calls
+    assert ("secret", "TURSO_AUTH_TOKEN") in api.calls
+    assert not any(c[0] == "variable" and c[1].startswith("TURSO") for c in api.calls)
+
+
+def test_check_fails_when_turso_is_set_but_the_space_keeps_data_in_the_container(capsys):
+    env = {"BACKEND_URL": "http://localhost:7860", "TURSO_DATABASE_URL": "libsql://db.turso.io"}
+    container = fake_backend({"status": "ok", "llm_providers": ["groq"], "storage": "container"})
+    durable = fake_backend({"status": "ok", "llm_providers": ["groq"], "storage": "durable"})
+
+    assert deploy_space.check(env, request=container) == 1
+    assert "expected 'durable'" in capsys.readouterr().out
+    assert deploy_space.check(env, request=durable) == 0
+    assert "durable storage" in capsys.readouterr().out

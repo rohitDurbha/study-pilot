@@ -32,6 +32,11 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # Optional durable storage. Without these the Space keeps SQLite inside
+      # the container and uploads vanish on a restart. The live check expects
+      # /health to report durable storage once TURSO_DATABASE_URL is set.
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       HF_SPACE_NAME: ${{ vars.HF_SPACE_NAME }}
       # Leave FRONTEND_ORIGIN unset to keep whatever the frontend deploy wrote
       # into the Space. Set the repository variable to override it.
@@ -50,6 +55,10 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt huggingface_hub
       - name: Run tests
+        # The tests use their own throwaway databases and never touch Turso.
+        env:
+          TURSO_DATABASE_URL: ""
+          TURSO_AUTH_TOKEN: ""
         run: python -m pytest -q
       - name: Push to the Space
         id: push

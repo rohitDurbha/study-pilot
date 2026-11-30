@@ -33,6 +33,9 @@ DEFAULT_SPACE_NAME = "study-pilot"
 # Provider keys copied into the Space as secrets. At least one is needed,
 # because every generation route goes through llm.py.
 PROVIDER_SECRETS = ("GROQ_API_KEY", "GEMINI_API_KEY")
+# Durable storage for the Space (database.py). Both are optional, and without
+# them uploads live in SQLite inside the container and vanish on a restart.
+DATABASE_SECRETS = ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN")
 # Plain settings that are safe to show on the Space settings page. Each one is
 # only written when it is set, so a value set by the frontend deploy (such as
 # FRONTEND_ORIGIN) is not wiped by a later backend deploy.
@@ -56,8 +59,9 @@ pinned: false
 
 Flask backend for [StudyPilot](https://github.com/rohitDurbha/study-pilot), an
 attention-aware study assistant. This Space is deployed automatically from the
-GitHub repository, so edit the code there. Uploaded documents live in SQLite
-inside the container and are lost when the Space restarts.
+GitHub repository, so edit the code there. Uploaded documents are kept in
+Turso when the TURSO_DATABASE_URL secret is set. Without it they live in
+SQLite inside the container and are lost when the Space restarts.
 """
 
 
@@ -127,7 +131,7 @@ def deploy(environ=None, api=None) -> int:
     repo_id = resolve_repo_id(api, environ)
     api.create_repo(repo_id, repo_type="space", space_sdk="docker", exist_ok=True)
 
-    for name in PROVIDER_SECRETS:
+    for name in PROVIDER_SECRETS + DATABASE_SECRETS:
         value = environ.get(name, "").strip()
         if value:
             api.add_space_secret(repo_id, name, value)
@@ -266,6 +270,10 @@ def check(environ=None, request=http_request) -> int:
     if status != 200 or not providers:
         problems.append(f"GET /health answered {status} with {body}, expected at least one provider")
 
+    storage = (body or {}).get("storage")
+    if (environ.get("TURSO_DATABASE_URL") or "").strip() and storage != "durable":
+        problems.append(f"TURSO_DATABASE_URL is set but GET /health reports storage {storage!r}, expected 'durable'")
+
     status, _, body = request(base + "/api/documents")
     if status != 200 or not isinstance(body, (list, dict)):
         problems.append(f"GET /api/documents answered {status} with {body}")
@@ -284,7 +292,7 @@ def check(environ=None, request=http_request) -> int:
     if problems:
         print("Live check failed:\n  " + "\n  ".join(problems))
         return 1
-    print(f"Live check passed at {base} with providers {', '.join(providers)}")
+    print(f"Live check passed at {base} with providers {', '.join(providers)} and {storage or 'unknown'} storage")
     return 0
 
 

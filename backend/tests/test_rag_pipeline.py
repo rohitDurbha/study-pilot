@@ -7,11 +7,10 @@ is never touched.
 
 import numpy as np
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import database
+from conftest import fresh_engine
 import embeddings
 import rag_pipeline
 
@@ -29,10 +28,7 @@ class KeywordEmbedder:
 
 @pytest.fixture
 def rag(monkeypatch):
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    database.Base.metadata.create_all(engine)
+    engine = fresh_engine()
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
     embeddings.set_embedder(KeywordEmbedder())
     yield rag_pipeline
