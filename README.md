@@ -96,25 +96,25 @@ npm run typecheck
 npm run lint
 ```
 
-The CI workflow runs both suites, ESLint, the import check, the MediaPipe version check and a production build on every push and pull request, and it also builds the Space image and calls it the same way the live check does.
+The CI workflow runs both suites, ESLint, the import check, the MediaPipe version check and a production build on every push and pull request, and it also installs the Vercel function's packages on their own, serves `api/index.py` the way Vercel runs it and calls it the same way the live check does.
 
-### Deploying the backend
+### Deploying to Vercel
 
-The backend runs on a free Hugging Face Docker Space. Every push to main that changes `backend/` runs the Deploy backend workflow, which tests the code, uploads `backend/` with its `Dockerfile` to the Space through `deploy_space.py`, copies `GROQ_API_KEY` and `GEMINI_API_KEY` into the Space secrets, waits for `/health` to answer and then calls `/health`, `/api/documents` and a CORS preflight on the live server. That check calls no model, so a deploy spends none of the free tier quota. The image downloads the embedding model while it builds and serves the app with gunicorn on port 7860. The workflow needs the `HF_TOKEN` repository secret (a Hugging Face token with write access) and at least one provider key. The Space is called `study-pilot` under the token's account unless the `HF_SPACE_NAME` repository variable says otherwise. Until the `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` repository secrets exist, SQLite lives inside the container and uploaded documents disappear whenever the Space restarts. See the durable storage section below for how the Space switches to Turso. CI builds the same image, starts it as user 1000 the way Spaces do and runs the same live check against it, so a broken image fails there before it reaches the Space.
+The site and the backend share one free Vercel project. Every push to main runs the Deploy workflow, which runs the backend tests and the frontend typecheck, lint and tests, then publishes with the `VERCEL_TOKEN` repository secret. The Next.js pages are built with `NEXT_PUBLIC_BACKEND_URL=/backend`, and `vercel.json` sends every `/backend/...` request to the Python function in `api/index.py`, which serves the Flask app with the `/backend` prefix stripped, so the routes are the same as on the local dev server. Vercel installs the function's packages from the root `requirements.txt`, which must match `backend/requirements.txt` without gunicorn, and a test checks that. The workflow passes `GROQ_API_KEY`, `GEMINI_API_KEY` and the optional Turso secrets to the function, plus `GROQ_MODEL`, `GEMINI_MODEL`, `LLM_PROVIDERS` and `FRONTEND_ORIGIN` when those repository variables are set. After the deploy it loads the home and dashboard pages and calls `/backend/health`, `/backend/api/documents` and a CORS preflight on the live site, none of which reach a model, so a deploy spends none of the free tier quota.
+
+Running inside a function changes a few defaults, all in `backend/web_config.py`. Only `/tmp` can be written, so the SQLite file and the speech audio go to `/tmp/studypilot` and the embedding model is downloaded to `/tmp/fastembed` on the first upload after a cold start. Vercel refuses request bodies over 4.5 MB, so `MAX_UPLOAD_MB` defaults to 4 there and a larger file gets the backend's own JSON 413. Text to speech answers with the audio inline as a data URL, capped at 4,000 characters, because the next request may reach another instance with its own `/tmp`. CORS also allows the site's own Vercel addresses from the `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_BRANCH_URL` and `VERCEL_URL` system variables. Until the Turso secrets exist, uploaded documents last only as long as the function instance that stored them, so the durable storage below matters more here than it did on a container.
+
+The function's packages take about 250 MB, under Vercel's 500 MB limit for Python functions. The `vercel-function` CI job installs only those packages, fails if they pass 450 MB, serves `api/index.py` the way Vercel runs it and calls it with the same check as the deploy. The backend first targeted a Hugging Face Docker Space, but Hugging Face now answers 402 Payment Required and asks for a PRO plan for Docker Spaces, so it moved to Vercel.
 
 ### Durable storage with Turso
 
-`database.py` picks the database in a fixed order. It uses `DATABASE_URL` when that is set, then a Turso database when `TURSO_DATABASE_URL` is set, and otherwise the local file `backend/studybuddy.db`. Turso speaks the libsql dialect of SQLite, which the backend reaches through the pinned `sqlalchemy-libsql` driver, and the URL Turso prints (such as `libsql://study-pilot-you.turso.io`) can be pasted in as it is. The Deploy backend workflow copies both Turso secrets into the Space, and the live check then expects `/health` to report `"storage": "durable"` instead of `"container"`.
+`database.py` picks the database in a fixed order. It uses `DATABASE_URL` when that is set, then a Turso database when `TURSO_DATABASE_URL` is set, and otherwise the local file `backend/studybuddy.db`. Turso speaks the libsql dialect of SQLite, which the backend reaches through the pinned `sqlalchemy-libsql` driver, and the URL Turso prints (such as `libsql://study-pilot-you.turso.io`) can be pasted in as it is. The Deploy workflow passes both Turso secrets to the Vercel function, and the live check then expects `/health` to report `"storage": "durable"` instead of `"container"`.
 
 The Turso free plan allows 100 databases, 5 GB of storage, 500 million row reads and 10 million row writes a month. Turso blocks the database instead of billing once a limit is passed, and a study app with a handful of users stays far below these numbers. libsql checks foreign keys while Python's sqlite3 does not by default, so the local database now checks them too and every test behaves the same on both. The `backend-libsql` CI job runs the whole backend suite through the libsql driver against a local libsql server, which needs no Turso account and uses none of its quota. You can do the same locally by pointing `TEST_DATABASE_URL` at a libsql server or file, for example `TEST_DATABASE_URL=sqlite+libsql:////tmp/test.db python3 -m pytest -q`, because the tests drop and recreate every table in that database.
 
-### Deploying the frontend
-
-The frontend runs on Vercel. Every push to main outside `backend/` runs the Deploy frontend workflow, which works out the Space address, builds the site with `NEXT_PUBLIC_BACKEND_URL` set to it and publishes it with the `VERCEL_TOKEN` repository secret. It then checks that the home and dashboard pages load, writes the site address into `FRONTEND_ORIGIN` on the Space so the backend accepts it, and makes the same CORS preflight and API calls a browser on the site would. Locally `NEXT_PUBLIC_BACKEND_URL` can stay empty, and the app talks to http://127.0.0.1:5005.
-
 ### Checking the live site
 
-The Live check workflow runs once a day and again after every green deploy. It finds the Space with `HF_TOKEN`, reads the Vercel address that the frontend deploy wrote into `FRONTEND_ORIGIN` on the Space, wakes the Space if it went to sleep, loads the home and dashboard pages and then makes the same API calls and CORS preflight as the deploy check. A failed run means something on the public link broke, and the daily call also keeps the free Space from going idle. It calls no model, so it costs none of the free tier quota, and until `HF_TOKEN` is saved it only leaves a notice that nothing is live yet. Run `python deploy_space.py live` inside `backend/` with `HF_TOKEN` set to do the same check by hand.
+The Live check workflow runs once a day and makes the same page loads and API calls as the check after each deploy. It uses the `SITE_URL` repository variable when that is set and otherwise asks the Vercel API for the production address of the `study-pilot` project with `VERCEL_TOKEN`. A failed run means something on the public link broke. It calls no model, so it costs none of the free tier quota, and until `VERCEL_TOKEN` is saved it only leaves a notice that nothing is live yet. Run `SITE_URL=https://... python live_check.py site` inside `backend/` to do the same check by hand, or `BACKEND_URL=http://127.0.0.1:5005 python live_check.py api` against the local dev server.
 
 ### A quick tour
 
@@ -168,6 +168,9 @@ app/
     studio-panel/         camera feed, focus display and focus chart
     session/              end of session report
 components/ui/            shared shadcn/ui components
+api/index.py              Vercel entry point that serves the Flask backend under /backend
+vercel.json               Vercel settings for the Python function and the /backend rewrite
+requirements.txt          packages Vercel installs for the function
 backend/
   main.py                 builds the Flask app and registers the route blueprints
   routes/common.py        model helpers and the generated content cache
@@ -179,8 +182,8 @@ backend/
   routes/evaluation.py    RAG evaluation and reindex routes
   json_reply.py           reads JSON from model replies and request bodies
   web_config.py           CORS origins, upload size limit and upload type checks
-  Dockerfile              image for the Hugging Face Docker Space
-  deploy_space.py         pushes the backend to the Space and checks the live API
+  prefix.py               serves the app under /backend on Vercel
+  live_check.py           loads the live site and calls its API without a model
   llm.py                  Groq and Gemini provider module with fallback
   smoke_llm.py            live check that each provider answers
   check_imports.py        imports every module to catch missing packages

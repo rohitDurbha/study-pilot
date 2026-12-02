@@ -1,0 +1,115 @@
+name: Deploy
+
+# Publishes the Next.js site and the Flask backend to one free Vercel project
+# on every push to main. The backend runs as the Python function in
+# api/index.py, mounted under /backend by vercel.json, so the site needs no
+# other host and no payment method. Hugging Face now asks for a PRO plan for
+# Docker Spaces, which is why the backend moved here. The checks after the
+# deploy call no language model, so a deploy uses none of the free tier quota.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".github/workflows/smoke-llm.yml"
+      - ".github/workflows/live-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test and deploy to Vercel
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # Optional durable storage. Without these the function keeps SQLite in
+      # /tmp and uploads last only as long as the function instance.
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      GROQ_MODEL: ${{ vars.GROQ_MODEL }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+      LLM_PROVIDERS: ${{ vars.LLM_PROVIDERS }}
+      FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for the required secrets
+        run: |
+          missing=""
+          [ -z "$VERCEL_TOKEN" ] && missing="$missing VERCEL_TOKEN"
+          if [ -z "$GROQ_API_KEY" ] && [ -z "$GEMINI_API_KEY" ]; then
+            missing="$missing GROQ_API_KEY-or-GEMINI_API_KEY"
+          fi
+          if [ -n "$missing" ]; then
+            echo "::error::These repository secrets are missing:$missing"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Run backend tests
+        working-directory: backend
+        run: python -m pytest -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Typecheck, lint and test the frontend
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Publish to Vercel
+        id: vercel
+        run: |
+          # Runtime settings for the backend function. Empty optional ones are
+          # left out so the server falls back to its defaults. The function
+          # also allows the site's own Vercel addresses through CORS, so the
+          # first deploy does not need to know its URL.
+          envs=()
+          for name in GROQ_API_KEY GEMINI_API_KEY TURSO_DATABASE_URL TURSO_AUTH_TOKEN \
+              GROQ_MODEL GEMINI_MODEL LLM_PROVIDERS FRONTEND_ORIGIN; do
+            if [ -n "${!name}" ]; then envs+=(--env "$name=${!name}"); fi
+          done
+          for attempt in 1 2 3; do
+            if npx --yes vercel@63.1.0 deploy --prod --yes \
+                --build-env NEXT_PUBLIC_BACKEND_URL=/backend "${envs[@]}" > deploy-url.txt; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 15
+          done
+          deployment=$(tail -n 1 deploy-url.txt)
+          echo "Deployment $deployment"
+          # The production alias is the short project URL that stays the same
+          # across deploys. Fall back to the deployment URL if none is listed.
+          npx --yes vercel@63.1.0 inspect "$deployment" > inspect.txt 2>&1 || true
+          alias=$(grep -oE 'https://[a-z0-9.-]+\.vercel\.app' inspect.txt \
+            | grep -vxF "$deployment" | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2)
+          url=${alias:-$deployment}
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Live at $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Load the pages and call the API
+        working-directory: backend
+        env:
+          SITE_URL: ${{ steps.vercel.outputs.url }}
+        run: python live_check.py site

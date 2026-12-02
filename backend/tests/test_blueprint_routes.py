@@ -320,6 +320,25 @@ def test_tts_truncates_long_text(client, tmp_path, monkeypatch):
     assert seen["length"] == media.TTS_MAX_CHARS
 
 
+def test_tts_on_vercel_answers_with_inline_audio_and_keeps_no_file(client, tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_speech(text, voice, directory):
+        seen["length"] = len(text)
+        path = tmp_path / "clip.mp3"
+        path.write_bytes(b"ID3")
+        return str(path)
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(media, "STATIC_DIR", str(tmp_path))
+    monkeypatch.setattr(media, "synthesize_speech", fake_speech)
+
+    resp = client.post("/api/tts", json={"text": "a" * (media.TTS_MAX_CHARS + 50)})
+    assert resp.get_json() == {"url": "data:audio/mpeg;base64,SUQz"}
+    assert seen["length"] == media.INLINE_TTS_MAX_CHARS
+    assert not (tmp_path / "clip.mp3").exists()
+
+
 # Evaluation
 
 

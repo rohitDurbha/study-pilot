@@ -53,7 +53,7 @@ export function uploadErrorMessage(status: number, body: unknown): string {
   }
 }
 
-/** Message shown when the request never reached the backend, for example while the Space wakes up. */
+/** Message shown when the request never reached the backend, for example while a cold backend function starts. */
 export const UNREACHABLE_MESSAGE =
   'Could not reach the StudyPilot server. It may be starting up, so please try again in a minute.';
 

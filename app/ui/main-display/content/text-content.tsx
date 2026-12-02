@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Volume2, VolumeX, Pause, Play, Loader2 } from 'lucide-react';
-import { BACKEND_API_URL } from '@/app/lib/constants';
+import { BACKEND_API_URL, backendAssetUrl } from '@/app/lib/constants';
 import type { TextData } from '@/app/lib/api-types';
 
 interface TextContentProps {
@@ -99,7 +99,7 @@ export default function TextContent({ data, onSectionDone }: TextContentProps) {
       if (!res.ok) throw new Error('TTS failed');
       const { url } = await res.json();
 
-      const audio = new Audio(`${BACKEND_API_URL}${url}`);
+      const audio = new Audio(backendAssetUrl(url));
       audioRef.current = audio;
 
       audio.onplay = () => { setIsPlaying(true); setIsLoading(false); };

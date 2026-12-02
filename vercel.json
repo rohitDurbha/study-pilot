@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 300,
+      "includeFiles": "backend/**",
+      "excludeFiles": "{node_modules,.next,app,components,lib,public,scripts,backend/tests,backend/static,backend/models,backend/.venv}/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/backend", "destination": "/api/index" },
+    { "source": "/backend/:path*", "destination": "/api/index" }
+  ]
+}

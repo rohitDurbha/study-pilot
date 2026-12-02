@@ -4,7 +4,15 @@ from datetime import datetime
 from sqlalchemy import create_engine, event, make_url, Column, String, Text, Float, Integer, DateTime, JSON, ForeignKey, LargeBinary
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "studybuddy.db")
+import web_config
+
+DB_FILENAME = "studybuddy.db"
+# The default local file. On Vercel it lives in /tmp, see web_config.data_dir.
+DB_PATH = os.path.join(web_config.data_dir(), DB_FILENAME)
+
+
+def local_db_path(environ=None) -> str:
+    return os.path.join(web_config.data_dir(environ), DB_FILENAME)
 
 
 def libsql_url(url: str) -> str:
@@ -35,7 +43,8 @@ def database_url(environ=None) -> str:
 
     1. DATABASE_URL, any SQLAlchemy URL.
     2. TURSO_DATABASE_URL, a Turso (libsql) database, with TURSO_AUTH_TOKEN.
-    3. The local SQLite file next to this module.
+    3. The local SQLite file in DATA_DIR (next to this module by default,
+       /tmp/studypilot on Vercel).
 
     Free containers lose local files when they restart, so the hosted copy
     points TURSO_DATABASE_URL at durable storage without any code change.
@@ -47,7 +56,7 @@ def database_url(environ=None) -> str:
     turso = (environ.get("TURSO_DATABASE_URL") or "").strip()
     if turso:
         return libsql_url(turso)
-    return f"sqlite:///{DB_PATH}"
+    return f"sqlite:///{local_db_path(environ)}"
 
 
 def is_remote(url) -> bool:
@@ -95,6 +104,10 @@ def make_engine(url: str, environ=None):
     # for a writer instead of failing with "database is locked".
     if not url.startswith("sqlite"):
         return create_engine(url, echo=False)
+    path = make_url(url).database
+    if path and path != ":memory:":
+        # /tmp/studypilot does not exist yet when a Vercel function starts.
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     engine = create_engine(url, echo=False, connect_args={"check_same_thread": False, "timeout": 30})
     return enforce_foreign_keys(engine)
 
