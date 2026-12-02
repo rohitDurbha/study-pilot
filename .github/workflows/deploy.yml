@@ -113,3 +113,10 @@ jobs:
         env:
           SITE_URL: ${{ steps.vercel.outputs.url }}
         run: python live_check.py site
+      # One model call of about 2,000 tokens per deploy. It is the only check
+      # that loads the embedding model inside the function.
+      - name: Upload a short note and read it back
+        working-directory: backend
+        env:
+          SITE_URL: ${{ steps.vercel.outputs.url }}
+        run: python live_check.py upload

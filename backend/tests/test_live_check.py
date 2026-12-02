@@ -132,3 +132,51 @@ def test_site_check_without_a_project_on_vercel_says_so(capsys):
 
     assert live_check.site({"VERCEL_TOKEN": "tok"}, request=request) == 2
     assert "answered 404" in capsys.readouterr().out
+
+
+def upload_backend(upload_status=200, sections_status=200, reindex=None):
+    reindex = {"chunks_indexed": 2, "sections": 1} if reindex is None else reindex
+    posted = []
+
+    def post_file(url, name, data, timeout=300):
+        posted.append((url, name, data))
+        if upload_status != 200:
+            return upload_status, {"error": "No model could reply", "reason": "model_unavailable"}
+        return 200, {"id": "doc-1", "data": {"sections": [{"id": "section-1"}]}}
+
+    def request(url, method="GET", headers=None, timeout=60):
+        if url.endswith("/api/sections/doc-1"):
+            return sections_status, {}, {"sections": []}
+        if url.endswith("/api/rag/reindex/doc-1") and method == "POST":
+            return (200 if reindex.get("chunks_indexed") else 500), {}, reindex
+        return 404, {}, None
+
+    post_file.posted = posted
+    return request, post_file
+
+
+def test_upload_check_stores_a_note_reads_it_back_and_indexes_it(capsys):
+    request, post_file = upload_backend()
+    env = {"SITE_URL": "https://site.vercel.app"}
+
+    assert live_check.upload(env, request=request, post_file=post_file) == 0
+    url, name, data = post_file.posted[0]
+    assert url == "https://site.vercel.app/backend/upload"
+    assert name.endswith(".md") and len(data) < 1000
+    assert "Upload check passed" in capsys.readouterr().out
+
+
+def test_upload_check_reports_each_failure(capsys):
+    env = {"SITE_URL": "https://site.vercel.app"}
+
+    request, post_file = upload_backend(upload_status=503)
+    assert live_check.upload(env, request=request, post_file=post_file) == 1
+    assert "model_unavailable" in capsys.readouterr().out
+
+    request, post_file = upload_backend(sections_status=404)
+    assert live_check.upload(env, request=request, post_file=post_file) == 1
+    assert "until Turso is set up" in capsys.readouterr().out
+
+    request, post_file = upload_backend(reindex={"error": "onnxruntime missing"})
+    assert live_check.upload(env, request=request, post_file=post_file) == 1
+    assert "embeddings fail" in capsys.readouterr().out

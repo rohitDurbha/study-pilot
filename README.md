@@ -1,5 +1,7 @@
 # StudyPilot
 
+Live at https://study-pilot-kohl.vercel.app, with the API under [/backend/health](https://study-pilot-kohl.vercel.app/backend/health).
+
 StudyPilot is an attention-aware study assistant that turns an uploaded PDF or text file into short study sections, then adapts how each section is presented when your focus starts to slip. It can show the material as plain reading with narration, flashcards, quizzes, mind maps or a small matching game, and a study agent in the corner answers questions about the document with citations back to the source.
 
 This repository is a port of [StudyBuddy.AI](https://github.com/PuneethRegonda/studybuddy.ai), and the goal of the port is to run the whole app on free tiers. The original project calls the paid Anthropic API and ships PyTorch for embeddings, so the work in [ROADMAP.md](ROADMAP.md) swaps those pieces for free providers and lighter libraries one step at a time.

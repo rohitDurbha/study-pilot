@@ -5,21 +5,23 @@ StudyPilot is a port of [StudyBuddy.ai](https://github.com/PuneethRegonda/studyb
 
 ## Live link
 
-Live link: not deployed yet. The site and the backend now go to one free Vercel project, deployed from GitHub Actions with the `VERCEL_TOKEN` repository secret, so nothing is deployed by hand. The backend first targeted a Hugging Face Docker Space, but the first deploy run with `HF_TOKEN` (2026-11-30) was refused with 402 Payment Required because Hugging Face now asks for a PRO plan for Docker Spaces, so the backend moved to a Vercel Python function the way SafeStride and CareerPilot did.
+Live link: https://study-pilot-kohl.vercel.app (the API answers under https://study-pilot-kohl.vercel.app/backend/health)
 
-- [ ] Put StudyPilot on a free live link.
+The site and the backend now go to one free Vercel project, deployed from GitHub Actions with the `VERCEL_TOKEN` repository secret, so nothing is deployed by hand. The backend first targeted a Hugging Face Docker Space, but the first deploy run with `HF_TOKEN` (2026-11-30) was refused with 402 Payment Required because Hugging Face now asks for a PRO plan for Docker Spaces, so the backend moved to a Vercel Python function the way SafeStride and CareerPilot did.
+
+- [x] Put StudyPilot on a free live link.
   - [x] a. Add a workflow that runs `backend/smoke_llm.py` with the `GROQ_API_KEY` and `GEMINI_API_KEY` repository secrets, so a key or model name that stops working shows up as a failed run.
   - [x] b. Upgrade Next.js 15.3.1 to a patched release before the site is public. This was item 6. Now on 15.5.29, the maintained 15.x line, which npm audit no longer flags.
   - [x] c. Lock CORS to `FRONTEND_ORIGIN` and add the upload type and size checks, which were steps e and f of item 4, because a public backend needs both.
   - [x] d. Serve the backend as a Python function in the same Vercel project as the site, in place of the Hugging Face Docker Space that now needs a paid plan. `api/index.py` serves the Flask app under `/backend` through a rewrite in `vercel.json`, the site is built with `NEXT_PUBLIC_BACKEND_URL=/backend`, and the root `requirements.txt` holds the function's packages (about 250 MB, under Vercel's 500 MB Python limit). Inside a function the SQLite file and speech audio go to `/tmp`, uploads are capped at 4 MB to stay under Vercel's 4.5 MB request limit, speech comes back inline because the next request may reach another instance, and CORS allows the site's own Vercel addresses. A new `vercel-function` CI job installs only those packages, serves `api/index.py` the way Vercel runs it and calls it with the live check. The Dockerfile, `deploy_space.py` and the two old deploy workflows are gone.
-  - [ ] e. Deploy with the single Deploy workflow and `VERCEL_TOKEN`. The workflow runs the backend and frontend tests, publishes the site and the function, then loads the pages and calls `/backend/health`, `/backend/api/documents` and a CORS preflight on the live site. It waits only on the `VERCEL_TOKEN` secret. Tick this once a run goes green.
-  - [ ] f. Put the live link at the top of the README and of this section once the first deploy goes green. The daily Live check now finds the site from `VERCEL_TOKEN` (or a `SITE_URL` variable) and runs the same check as the deploy. Uploads last only as long as a function instance until durable storage in Turso from item 7 is set up.
+  - [x] e. Deploy with the single Deploy workflow and `VERCEL_TOKEN`. The workflow runs the backend and frontend tests, publishes the site and the function, then loads the pages and calls `/backend/health`, `/backend/api/documents` and a CORS preflight on the live site. The first run went green on 2026-12-02, and `/backend/health` reports both Groq and Gemini.
+  - [x] f. Put the live link at the top of the README and of this section. The daily Live check finds the site from `VERCEL_TOKEN` (or a `SITE_URL` variable) and runs the same check as the deploy, and each deploy also uploads a short note, reads it back and indexes it for RAG, which is the only check that loads the embedding model inside the function. Uploads last only as long as a function instance until durable storage in Turso from item 7 is set up.
 
 ## Bugs found on the live site
 
 Every session opens the live link first, adds anything broken here, and fixes these before the numbered items.
 
-- None logged yet, because the site is not live.
+- None logged yet. The first check on 2026-12-02 loaded the home and dashboard pages, `/backend/health` and `/backend/api/documents`.
 
 ## Items
 
@@ -59,8 +61,8 @@ Every session opens the live link first, adds anything broken here, and fixes th
 
 - Create free Groq and Gemini API keys and add them as GROQ_API_KEY and GEMINI_API_KEY in backend/.env. Every backend module now goes through backend/llm.py, which tries Groq first and falls back to Gemini, so no feature that generates content will work until at least one key is set. Afterwards run `python3 smoke_llm.py` inside backend/ to confirm that both keys and the default model names work.
 - Done. `GROQ_API_KEY` and `GEMINI_API_KEY` are saved as repository secrets.
-- Add `VERCEL_TOKEN` as a repository secret in this repository (vercel.com, Account Settings, Tokens). The same token already saved in safe-stride works here too. It is now the only thing between StudyPilot and a live link, because the site and the backend both deploy to Vercel. After saving it, run the Deploy workflow from the Actions tab or just push.
+- Done. `VERCEL_TOKEN` is saved and the site deploys on every push.
 - `HF_TOKEN` is no longer needed here. The Deploy backend run on 2026-11-30 used it and Hugging Face refused with "402 Payment Required ... hosting Gradio and Docker Spaces on free cpu-basic requires a PRO subscription", which is why the backend moved to Vercel. You can delete the secret if you like.
 - Check the Gemini free tier limits for `gemini-3.5-flash-lite` in Google AI Studio under Rate limits, because Google only shows them there. The code assumes conservative limits until you confirm.
-- Durable storage for item 7b, which can wait until the site is live. Create a free Turso database (for example `turso db create study-pilot`), then add its URL from `turso db show study-pilot --url` as the `TURSO_DATABASE_URL` repository secret and a token from `turso db tokens create study-pilot` as `TURSO_AUTH_TOKEN`. The next deploy passes both to the Vercel function, and the live check then confirms that `/health` reports durable storage.
+- Durable storage for item 7b, which matters more now that the site is live, because each Vercel function instance has its own SQLite file in /tmp and an uploaded document can vanish between requests. Create a free Turso database (for example `turso db create study-pilot`), then add its URL from `turso db show study-pilot --url` as the `TURSO_DATABASE_URL` repository secret and a token from `turso db tokens create study-pilot` as `TURSO_AUTH_TOKEN`. The next deploy passes both to the Vercel function, and the live check then confirms that `/health` reports durable storage.
 - Optional. Host the original demo clip somewhere public and set NEXT_PUBLIC_DEMO_VIDEO_URL if you want the video component to show it.

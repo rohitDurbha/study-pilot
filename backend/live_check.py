@@ -6,12 +6,16 @@ under /backend. The deploy workflow and the daily Live check workflow run
 
     python live_check.py site     # load the pages, then call the API under SITE_URL/backend
     python live_check.py api      # call the API at BACKEND_URL (CI uses it on a local copy)
+    python live_check.py upload   # upload a short note to SITE_URL/backend and read it back
 
 SITE_URL is the address of the site, such as https://study-pilot.vercel.app.
 When it is empty the check asks the Vercel API for the production address of
 the VERCEL_PROJECT project (default "study-pilot") with VERCEL_TOKEN.
-No route that reaches a language model is called, so a check spends none of
-the Groq or Gemini free tier quota.
+The site and api checks call no route that reaches a language model, so they
+spend none of the Groq or Gemini free tier quota. The upload check runs once
+after each deploy and costs one model call of about 2,000 tokens, because a
+text upload is split into sections by a single prompt. It also loads the
+embedding model inside the function, which nothing else exercises.
 """
 
 from __future__ import annotations
@@ -177,6 +181,81 @@ def site(environ=None, request=http_request, fetch=fetch_page, sleep=time.sleep)
     return report(problems, f"Live check passed for {site_url} and {backend}")
 
 
+# A short note, so the section prompt stays small. It ends up as one or two
+# sections and a few RAG chunks.
+UPLOAD_NAME = "live-check-note.md"
+UPLOAD_TEXT = """# Photosynthesis
+
+Plants turn light into chemical energy through photosynthesis. Chlorophyll in
+the chloroplasts absorbs mostly red and blue light. The light reactions split
+water, release oxygen and make ATP and NADPH. The Calvin cycle then uses that
+ATP and NADPH to fix carbon dioxide into sugar.
+"""
+
+
+def multipart_upload(url, name, data: bytes, timeout=300):
+    """POST one file as multipart form data and return (status, parsed JSON or None)."""
+    boundary = "studypilot-live-check-boundary"
+    body = (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+        "Content-Type: text/markdown\r\n\r\n"
+    ).encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "study-pilot-live-check"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, text = resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        status, text = exc.code, exc.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        return None, {"error": str(exc)}
+    try:
+        return status, json.loads(text)
+    except ValueError:
+        return status, {"error": text[:300]}
+
+
+def upload(environ=None, request=http_request, post_file=multipart_upload, clock=time.monotonic) -> int:
+    """Upload a short note, then read its sections back and index it for RAG."""
+    environ = os.environ if environ is None else environ
+    site_url = find_site(environ, request=request)
+    if not site_url:
+        print("No site to check. Set SITE_URL, or VERCEL_TOKEN once the project is deployed.")
+        return 2
+    base = site_url + BACKEND_PREFIX
+    problems = []
+
+    start = clock()
+    status, body = post_file(base + "/upload", UPLOAD_NAME, UPLOAD_TEXT.encode("utf-8"))
+    print(f"POST /upload answered {status} in {clock() - start:.1f}s")
+    sections = ((body or {}).get("data") or {}).get("sections") or []
+    doc_id = (body or {}).get("id")
+    if status != 200 or not doc_id or not sections:
+        problems.append(f"POST {base}/upload answered {status} with {str(body)[:300]}")
+        return report(problems, "")
+    print(f"Stored {doc_id} with {len(sections)} sections")
+
+    status, _, stored = request(f"{base}/api/sections/{doc_id}")
+    if status != 200:
+        problems.append(
+            f"GET /api/sections/{doc_id} answered {status} right after the upload. The function keeps "
+            "SQLite in /tmp, so a request that reaches another instance cannot see the document "
+            "until Turso is set up."
+        )
+
+    start = clock()
+    status, _, indexed = request(f"{base}/api/rag/reindex/{doc_id}", method="POST", timeout=300)
+    print(f"POST /api/rag/reindex answered {status} in {clock() - start:.1f}s with {indexed}")
+    if status != 200 or not (indexed or {}).get("chunks_indexed"):
+        problems.append(f"POST /api/rag/reindex/{doc_id} answered {status} with {indexed}, so embeddings fail on the site")
+
+    return report(problems, f"Upload check passed at {base}")
+
+
 def report(problems, success) -> int:
     if problems:
         print("Live check failed:\n  " + "\n  ".join(problems))
@@ -187,7 +266,7 @@ def report(problems, success) -> int:
 
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    commands = {"site": site, "api": api}
+    commands = {"site": site, "api": api, "upload": upload}
     if command not in commands:
         print(__doc__)
         sys.exit(2)
