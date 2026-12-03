@@ -4,7 +4,9 @@ name: Live check
 # so anything that breaks on the public link shows up as a failed run. The
 # deploy workflow runs the same check right after each deploy. The site comes
 # from the SITE_URL repository variable, or else from the Vercel project with
-# VERCEL_TOKEN. No language model is called, so this uses none of the Groq or
+# VERCEL_TOKEN. It also loads the dashboard in headless Chromium, because the
+# dashboard is drawn in the browser and the plain page check only sees the
+# HTML shell. No language model is called, so this uses none of the Groq or
 # Gemini free tier quota.
 
 on:
@@ -41,6 +43,30 @@ jobs:
         with:
           python-version: "3.12"
       - name: Load the site and call the API
+        id: site
         if: steps.ready.outputs.ready == 'true'
         working-directory: backend
         run: python live_check.py site
+      - uses: actions/setup-node@v4
+        if: always() && steps.site.outputs.site_url != ''
+        with:
+          node-version: "22"
+      - name: Load the dashboard in a browser
+        if: always() && steps.site.outputs.site_url != ''
+        env:
+          SITE_URL: ${{ steps.site.outputs.site_url }}
+        run: |
+          # Playwright is installed beside a copy of the script so the
+          # project's own packages are not needed for this step.
+          mkdir -p /tmp/browser-check
+          cp scripts/browser-check.mjs /tmp/browser-check/
+          npm install --prefix /tmp/browser-check --no-save --no-package-lock --silent playwright@1.63.0
+          (cd /tmp/browser-check && npx playwright install --with-deps chromium > /dev/null)
+          cd /tmp/browser-check && node browser-check.mjs
+      - name: Keep the browser screenshot
+        if: always() && steps.site.outputs.site_url != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-check
+          path: /tmp/browser-check/browser-check.png
+          if-no-files-found: ignore

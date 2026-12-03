@@ -12,7 +12,9 @@ SITE_URL is the address of the site, such as https://study-pilot.vercel.app.
 When it is empty the check asks the Vercel API for the production address of
 the VERCEL_PROJECT project (default "study-pilot") with VERCEL_TOKEN.
 The site and api checks call no route that reaches a language model, so they
-spend none of the Groq or Gemini free tier quota. The upload check runs once
+spend none of the Groq or Gemini free tier quota. The site check also asks the
+backend to read one short sentence aloud through Edge TTS, which is free and
+needs no key. The upload check runs once
 after each deploy and costs one model call of about 2,000 tokens, because a
 text upload is split into sections by a single prompt. It also loads the
 embedding model inside the function, which nothing else exercises.
@@ -34,9 +36,17 @@ DEFAULT_VERCEL_PROJECT = "study-pilot"
 SITE_PAGES = (("/", "StudyBuddy"), ("/dashboard", ""))
 
 
-def http_request(url, method="GET", headers=None, timeout=60):
-    """Return (status, headers, parsed JSON or None) without raising on HTTP errors."""
-    req = urllib.request.Request(url, method=method, headers={"User-Agent": "study-pilot-live-check", **(headers or {})})
+def http_request(url, method="GET", headers=None, timeout=60, body=None):
+    """Return (status, headers, parsed JSON or None) without raising on HTTP errors.
+
+    body, when given, is sent as JSON.
+    """
+    headers = {"User-Agent": "study-pilot-live-check", **(headers or {})}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read().decode("utf-8", "replace")
@@ -126,6 +136,29 @@ def check_api(base, environ=None, request=http_request) -> list[str]:
     return problems
 
 
+# Read aloud calls Edge TTS from the function, which needs no key and no
+# model quota. The site falls back to the browser's own voice when this fails,
+# so a broken backend voice is easy to miss without asking for it here.
+SPEECH_TEXT = "StudyPilot live check."
+MIN_AUDIO_CHARS = 400  # base64 of about 300 bytes, far less than a second of mp3
+
+
+def check_speech(base, request=http_request) -> list[str]:
+    """Ask the backend to read a short sentence and expect audio back."""
+    url = base.rstrip("/") + "/api/tts"
+    status, _, body = request(url, method="POST", body={"text": SPEECH_TEXT}, timeout=120)
+    audio = (body or {}).get("url") or ""
+    if status != 200:
+        return [f"POST {url} answered {status} with {str(body)[:300]}"]
+    payload = audio.split(",", 1)[1] if audio.startswith("data:") and "," in audio else audio
+    if len(payload) < MIN_AUDIO_CHARS and audio.startswith("data:"):
+        return [f"POST {url} answered 200 with no audio ({len(payload)} base64 characters)"]
+    if not audio:
+        return [f"POST {url} answered 200 with no audio url"]
+    print(f"Read aloud answered 200 with {len(payload)} characters of audio")
+    return []
+
+
 def wait_for_api(base, request=http_request, sleep=time.sleep, attempts=6, pause=20) -> bool:
     """Give a cold function a few tries to answer /health before checking it."""
     for attempt in range(1, attempts + 1):
@@ -173,6 +206,7 @@ def site(environ=None, request=http_request, fetch=fetch_page, sleep=time.sleep)
         # The site and the API share an origin, and FRONTEND_ORIGIN on the
         # function is set to the site, so the preflight must name it.
         problems += check_api(backend, {**environ, "FRONTEND_ORIGIN": site_url}, request=request)
+        problems += check_speech(backend, request=request)
 
     summary = environ.get("GITHUB_STEP_SUMMARY")
     if summary:

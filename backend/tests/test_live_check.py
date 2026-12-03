@@ -6,8 +6,10 @@ import live_check
 def fake_backend(health, cors_origin="https://site.vercel.app", prefix=""):
     calls = []
 
-    def request(url, method="GET", headers=None, timeout=60):
+    def request(url, method="GET", headers=None, timeout=60, body=None):
         calls.append(url)
+        if url.endswith(prefix + "/api/tts") and method == "POST":
+            return 200, {}, {"url": "data:audio/mpeg;base64," + "A" * 4000}
         if url.endswith(prefix + "/health"):
             return 200, {}, health
         if url.endswith(prefix + "/api/documents"):
@@ -67,6 +69,65 @@ def test_site_check_loads_the_pages_and_the_api_under_backend(tmp_path, capsys):
     assert "healthy" in (tmp_path / "summary.md").read_text()
 
 
+def test_site_check_asks_for_speech_and_expects_inline_audio(capsys):
+    env = {"SITE_URL": "https://site.vercel.app"}
+    request = fake_backend(HEALTHY, prefix="/backend")
+
+    assert live_check.site(env, request=request, fetch=healthy_pages, sleep=lambda s: None) == 0
+    assert "https://site.vercel.app/backend/api/tts" in request.calls
+    assert "Read aloud answered 200" in capsys.readouterr().out
+
+
+def test_site_check_reports_speech_that_fails_or_comes_back_empty(capsys):
+    inner = fake_backend(HEALTHY, prefix="/backend")
+    env = {"SITE_URL": "https://site.vercel.app"}
+
+    def tts_down(url, method="GET", headers=None, timeout=60, body=None):
+        if url.endswith("/api/tts"):
+            return 500, {}, {"error": "Cannot connect to host speech.platform.bing.com:443"}
+        return inner(url, method=method, headers=headers, timeout=timeout, body=body)
+
+    assert live_check.site(env, request=tts_down, fetch=healthy_pages, sleep=lambda s: None) == 1
+    out = capsys.readouterr().out
+    assert "POST https://site.vercel.app/backend/api/tts answered 500" in out
+    assert "speech.platform.bing.com" in out
+
+    def tts_empty(url, method="GET", headers=None, timeout=60, body=None):
+        if url.endswith("/api/tts"):
+            return 200, {}, {"url": "data:audio/mpeg;base64,"}
+        return inner(url, method=method, headers=headers, timeout=timeout, body=body)
+
+    assert live_check.site(env, request=tts_empty, fetch=healthy_pages, sleep=lambda s: None) == 1
+    assert "no audio" in capsys.readouterr().out
+
+
+def test_http_request_sends_a_json_body(monkeypatch):
+    seen = {}
+
+    class Reply:
+        status = 200
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"ok": true}'
+
+    def urlopen(req, timeout):
+        seen["data"], seen["type"] = req.data, req.get_header("Content-type")
+        return Reply()
+
+    monkeypatch.setattr(live_check.urllib.request, "urlopen", urlopen)
+    status, _, body = live_check.http_request("https://x/api/tts", method="POST", body={"text": "hi"})
+
+    assert (status, body) == (200, {"ok": True})
+    assert seen == {"data": b'{"text": "hi"}', "type": "application/json"}
+
+
 def test_site_check_reports_a_broken_page(capsys):
     def broken_dashboard(url, timeout=30):
         return (500, "") if url.endswith("/dashboard") else (200, "StudyBuddy")
@@ -81,12 +142,12 @@ def test_site_check_waits_for_a_cold_api_then_gives_up(capsys):
     statuses = iter([None, 504, 200])
     inner = fake_backend(HEALTHY, prefix="/backend")
 
-    def slow_start(url, method="GET", headers=None, timeout=60):
+    def slow_start(url, method="GET", headers=None, timeout=60, body=None):
         if url.endswith("/health") and method == "GET":
             status = next(statuses, 200)
             if status != 200:
                 return status, {}, None
-        return inner(url, method=method, headers=headers, timeout=timeout)
+        return inner(url, method=method, headers=headers, timeout=timeout, body=body)
 
     env = {"SITE_URL": "https://site.vercel.app"}
     assert live_check.site(env, request=slow_start, fetch=healthy_pages, sleep=lambda s: None) == 0
@@ -113,11 +174,11 @@ def test_site_check_finds_the_site_through_the_vercel_api(tmp_path, capsys):
     inner = fake_backend(HEALTHY, cors_origin="https://study-pilot.vercel.app", prefix="/backend")
     asked = []
 
-    def request(url, method="GET", headers=None, timeout=60):
+    def request(url, method="GET", headers=None, timeout=60, body=None):
         if url.startswith("https://api.vercel.com/"):
             asked.append((url, headers))
             return 200, {}, {"targets": {"production": {"alias": ["study-pilot.vercel.app"]}}}
-        return inner(url, method=method, headers=headers, timeout=timeout)
+        return inner(url, method=method, headers=headers, timeout=timeout, body=body)
 
     env = {"VERCEL_TOKEN": "tok", "GITHUB_OUTPUT": str(tmp_path / "out.txt")}
     assert live_check.site(env, request=request, fetch=healthy_pages, sleep=lambda s: None) == 0
@@ -127,7 +188,7 @@ def test_site_check_finds_the_site_through_the_vercel_api(tmp_path, capsys):
 
 
 def test_site_check_without_a_project_on_vercel_says_so(capsys):
-    def request(url, method="GET", headers=None, timeout=60):
+    def request(url, method="GET", headers=None, timeout=60, body=None):
         return 404, {}, {"error": {"code": "not_found"}}
 
     assert live_check.site({"VERCEL_TOKEN": "tok"}, request=request) == 2
@@ -144,7 +205,7 @@ def upload_backend(upload_status=200, sections_status=200, reindex=None):
             return upload_status, {"error": "No model could reply", "reason": "model_unavailable"}
         return 200, {"id": "doc-1", "data": {"sections": [{"id": "section-1"}]}}
 
-    def request(url, method="GET", headers=None, timeout=60):
+    def request(url, method="GET", headers=None, timeout=60, body=None):
         if url.endswith("/api/sections/doc-1"):
             return sections_status, {}, {"sections": []}
         if url.endswith("/api/rag/reindex/doc-1") and method == "POST":
