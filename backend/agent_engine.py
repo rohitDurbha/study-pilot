@@ -5,6 +5,7 @@ and returns structured decisions.
 """
 from database import SessionLocal, DocumentSection, SectionProgress, Document
 from datetime import datetime
+from typing import Optional
 
 
 class AgentAction:
@@ -283,8 +284,21 @@ def decide_distraction_return(document_id: str, section_id: str, section_title: 
     )
 
 
+# Section progress only moves forward. The dashboard reports "in_progress"
+# whenever a section is opened and "read" when the student leaves the reading
+# tab or clicks "Done with this section", so a plain overwrite turned a
+# mastered section back into one being read, and the agent then sent the
+# student back to it.
+PROGRESS_ORDER = ("not_started", "in_progress", "read", "tested", "mastered")
+
+
+def progress_rank(status: Optional[str]) -> int:
+    """Position of a status in PROGRESS_ORDER, with anything unknown first."""
+    return PROGRESS_ORDER.index(status) if status in PROGRESS_ORDER else 0
+
+
 def update_section_progress(document_id: str, section_id: str, status: str, quiz_score: float = None):
-    """Update the progress of a section."""
+    """Record progress on a section without ever moving it backwards."""
     db = SessionLocal()
     prog = db.query(SectionProgress).filter(
         SectionProgress.section_id == section_id,
@@ -292,7 +306,8 @@ def update_section_progress(document_id: str, section_id: str, status: str, quiz
     ).first()
 
     if prog:
-        prog.status = status
+        if progress_rank(status) > progress_rank(prog.status):
+            prog.status = status
         if quiz_score is not None:
             prog.quiz_score = max(prog.quiz_score or 0, quiz_score)
         prog.last_accessed = datetime.utcnow()

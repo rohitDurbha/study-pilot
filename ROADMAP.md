@@ -22,6 +22,7 @@ The site and the backend now go to one free Vercel project, deployed from GitHub
 Every session opens the live link first, adds anything broken here, and fixes these before the numbered items.
 
 - None logged yet. The first check on 2026-12-02 loaded the home and dashboard pages, `/backend/health` and `/backend/api/documents`.
+- [x] Section progress went backwards (found 2026-12-03 by driving the dashboard in a real browser against the deployed code). Opening a section sends `in_progress`, and leaving the reading tab or clicking "Done with this section" sends `read`, and the backend stored whatever arrived. A mastered section therefore came back as "Reading..." after a reload, and the agent sent the student back to a section they had already passed. Progress now only moves forward (not started, reading, read, tested, mastered) on both the backend and the dashboard, a worse quiz retake keeps the best score, and an unknown status answers 400.
 
 ## Items
 

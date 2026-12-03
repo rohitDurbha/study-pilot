@@ -119,6 +119,61 @@ def test_sections_report_their_progress(client, db_session, monkeypatch):
     assert calls == [("doc-1", "s2", "in_progress", None)]
 
 
+def add_sections(db_session, monkeypatch):
+    """Store two sections of doc-1 and let agent_engine write to the same database."""
+    add_document(db_session)
+    monkeypatch.setattr(agent_engine, "SessionLocal", database.SessionLocal)
+    db = db_session()
+    db.add(database.DocumentSection(id="s1", document_id="doc-1", title="One", content="a", section_order=0))
+    db.add(database.DocumentSection(id="s2", document_id="doc-1", title="Two", content="b", section_order=1))
+    db.commit()
+    db.close()
+
+
+def section_status(client, section_id):
+    sections = client.get("/api/sections/doc-1").get_json()["sections"]
+    return next(s for s in sections if s["id"] == section_id)
+
+
+def test_opening_or_reading_a_mastered_section_keeps_it_mastered(client, db_session, monkeypatch):
+    add_sections(db_session, monkeypatch)
+
+    client.post("/api/sections/doc-1/s1/progress", json={"status": "mastered", "quiz_score": 0.9})
+    # The dashboard sends these when a section is opened again, when another
+    # tab is chosen and when "Done with this section" is clicked.
+    for status in ("in_progress", "read", "in_progress"):
+        assert client.post("/api/sections/doc-1/s1/progress", json={"status": status}).status_code == 200
+
+    assert section_status(client, "s1")["status"] == "mastered"
+    assert section_status(client, "s1")["quiz_score"] == 0.9
+
+
+def test_progress_moves_forward_and_a_weaker_quiz_keeps_the_best_result(client, db_session, monkeypatch):
+    add_sections(db_session, monkeypatch)
+
+    client.post("/api/sections/doc-1/s2/progress", json={"status": "in_progress"})
+    assert section_status(client, "s2")["status"] == "in_progress"
+    client.post("/api/sections/doc-1/s2/progress", json={"status": "read"})
+    assert section_status(client, "s2")["status"] == "read"
+    client.post("/api/sections/doc-1/s2/progress", json={"status": "tested", "quiz_score": 0.5})
+    assert section_status(client, "s2")["status"] == "tested"
+    client.post("/api/sections/doc-1/s2/progress", json={"status": "mastered", "quiz_score": 0.8})
+    client.post("/api/sections/doc-1/s2/progress", json={"status": "tested", "quiz_score": 0.4})
+
+    assert section_status(client, "s2")["status"] == "mastered"
+    assert section_status(client, "s2")["quiz_score"] == 0.8
+
+
+def test_an_unknown_progress_status_is_a_400(client, db_session, monkeypatch):
+    add_sections(db_session, monkeypatch)
+
+    resp = client.post("/api/sections/doc-1/s1/progress", json={"status": "finished"})
+
+    assert resp.status_code == 400
+    assert resp.get_json()["reason"] == "unknown_status"
+    assert section_status(client, "s1")["status"] == "not_started"
+
+
 def test_progress_for_a_section_that_is_not_stored_answers_404(client, db_session, monkeypatch):
     add_document(db_session)
     calls = []

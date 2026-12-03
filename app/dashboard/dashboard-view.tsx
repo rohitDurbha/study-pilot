@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import Sidebar, { SavedSource } from '@/app/ui/sidebar/sidebar';
 import { SectionInfo } from '@/app/ui/sidebar/section-progress';
+import { advanceSection } from '@/app/lib/section-progress';
 import StudioPanel from '@/app/ui/studio-panel/studio-panel';
 import UploadSourcesModal from '@/app/ui/modal/upload-source-modal';
 import MainDisplay from '@/app/ui/main-display/main-display';
@@ -191,11 +192,7 @@ export default function Dashboard() {
     // Update progress to in_progress
     if (documentId) {
       updateSectionProgress(documentId, sectionId, 'in_progress').catch(() => {});
-      setSections(prev => prev.map(s =>
-        s.id === sectionId && s.status === 'not_started'
-          ? { ...s, status: 'in_progress' }
-          : s
-      ));
+      setSections(prev => prev.map(s => (s.id === sectionId ? advanceSection(s, 'in_progress') : s)));
     }
   }, [documentId]);
 
@@ -268,11 +265,7 @@ export default function Dashboard() {
     // If switching away from text, mark section as read
     if (currentContentType === 'text' && type !== 'text' && documentId) {
       updateSectionProgress(documentId, currentSectionId, 'read').catch(() => {});
-      setSections(prev => prev.map(s =>
-        s.id === currentSectionId && (s.status === 'not_started' || s.status === 'in_progress')
-          ? { ...s, status: 'read' }
-          : s
-      ));
+      setSections(prev => prev.map(s => (s.id === currentSectionId ? advanceSection(s, 'read') : s)));
     }
 
     if (type === 'text') {
@@ -313,9 +306,7 @@ export default function Dashboard() {
     updateSectionProgress(documentId, currentSectionId, status, pct).catch(() => {});
 
     // Update sidebar progress
-    setSections(prev => prev.map(s =>
-      s.id === currentSectionId ? { ...s, status, quiz_score: pct } : s
-    ));
+    setSections(prev => prev.map(s => (s.id === currentSectionId ? advanceSection(s, status, pct) : s)));
 
     // Agent suggests next step
     if (pct >= 0.7) {
@@ -344,9 +335,7 @@ export default function Dashboard() {
 
     // Mark as read
     updateSectionProgress(documentId, currentSectionId, 'read').catch(() => {});
-    setSections(prev => prev.map(s =>
-      s.id === currentSectionId ? { ...s, status: 'read' } : s
-    ));
+    setSections(prev => prev.map(s => (s.id === currentSectionId ? advanceSection(s, 'read') : s)));
 
     // Agent suggests next step
     const currentIdx = sectionsDataRef.current.findIndex((s) => s.id === currentSectionId);

@@ -179,6 +179,12 @@ def update_progress(document_id, section_id):
         if section is None or section.document_id != document_id:
             return jsonify({"error": "Section not found", "reason": "section_not_found"}), 404
 
+        if status not in agent_engine.PROGRESS_ORDER:
+            return jsonify({
+                "error": f"Unknown status {status!r}, expected one of {', '.join(agent_engine.PROGRESS_ORDER)}",
+                "reason": "unknown_status",
+            }), 400
+
         agent_engine.update_section_progress(document_id, section_id, status, quiz_score)
 
         return jsonify({"ok": True})
