@@ -253,6 +253,41 @@ def _describe(exc: Exception) -> str:
     return str(exc) or exc.__class__.__name__
 
 
+USAGE_HEADER = "X-Model-Usage"
+
+
+def record_usage(response: LLMResponse) -> None:
+    """Log the tokens a call used and keep them for the current request.
+
+    Inside a Flask request the totals are added to flask.g.llm_usage, which
+    main.py sends back in the X-Model-Usage header, so the live check can show
+    in the workflow log how much of each free tier a run spent.
+    """
+    logger.info(
+        "%s %s used %d input and %d output tokens",
+        response.provider, response.model, response.input_tokens, response.output_tokens,
+    )
+    try:
+        from flask import g, has_request_context
+    except ImportError:  # pragma: no cover - flask is always installed with the backend
+        return
+    if not has_request_context():
+        return
+    usage = g.setdefault("llm_usage", {})
+    spent = usage.setdefault(response.provider, [0, 0, 0])
+    spent[0] += 1
+    spent[1] += response.input_tokens
+    spent[2] += response.output_tokens
+
+
+def usage_header(usage: Mapping[str, Sequence[int]]) -> str:
+    """Format request usage as "groq calls=1 in=512 out=900, gemini ..."."""
+    return ", ".join(
+        f"{provider} calls={calls} in={tokens_in} out={tokens_out}"
+        for provider, (calls, tokens_in, tokens_out) in sorted(usage.items())
+    )
+
+
 def generate(
     prompt: str | None = None,
     *,
@@ -283,9 +318,11 @@ def generate(
     try:
         for provider in providers:
             try:
-                return _CALLERS[provider](
+                response = _CALLERS[provider](
                     config, http, system, history, max_tokens, pdf_bytes, json_mode
                 )
+                record_usage(response)
+                return response
             except ProviderSkipped as exc:
                 logger.info("Skipping %s because %s", provider, exc)
                 failures.append(f"{provider} skipped, {exc}")

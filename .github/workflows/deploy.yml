@@ -132,10 +132,16 @@ jobs:
           name: browser-check
           path: /tmp/browser-check/browser-check.png
           if-no-files-found: ignore
-      # One model call of about 2,000 tokens per deploy. It is the only check
-      # that loads the embedding model inside the function.
-      - name: Upload a short note and read it back
+      # Walks a student's path on the live backend. It uploads a short note
+      # (the only check that loads the embedding model inside the function),
+      # starts a session, generates flashcards, a quiz, a mind map and a mini
+      # game for one section, asks the agent a question through RAG and ends
+      # the session. That is about seven model calls and at most about 20K
+      # tokens per deploy, paced 40 seconds apart to stay under Groq's 8K
+      # tokens per minute, so even ten deploys a day use a small share of
+      # the 200K tokens a day.
+      - name: Study a short note on the live site
         working-directory: backend
         env:
           SITE_URL: ${{ steps.vercel.outputs.url }}
-        run: python live_check.py upload
+        run: python live_check.py study

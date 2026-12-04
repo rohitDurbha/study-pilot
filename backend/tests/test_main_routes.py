@@ -129,3 +129,27 @@ def test_rag_reindex_route_stores_chunks_in_sqlite(client, monkeypatch):
     assert db.query(database.ChunkEmbedding).filter_by(document_id="doc-1").count() == 2
     db.close()
     engine.dispose()
+
+
+def test_routes_report_the_model_usage_of_the_request(client, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_PROVIDERS", "groq")
+
+    def fake_groq(config, session, system, history, max_tokens, pdf_bytes, json_mode):
+        return llm.LLMResponse(
+            text='[{"front": "ATP", "back": "Energy"}]', provider="groq", model=config.groq_model,
+            input_tokens=420, output_tokens=180,
+        )
+
+    monkeypatch.setitem(llm._CALLERS, "groq", fake_groq)
+    reply = client.post("/generate-flashcards", json={"text": "Plants make sugar."})
+
+    assert reply.status_code == 200
+    assert reply.headers["X-Model-Usage"] == "groq calls=1 in=420 out=180"
+    assert "X-Model-Usage" not in client.get("/health").headers
+
+
+def test_usage_outside_a_request_is_only_logged(caplog):
+    caplog.set_level("INFO", logger="llm")
+    llm.record_usage(llm.LLMResponse(text="hi", provider="gemini", model="m", input_tokens=3, output_tokens=4))
+    assert "gemini m used 3 input and 4 output tokens" in caplog.text

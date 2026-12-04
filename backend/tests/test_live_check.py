@@ -241,3 +241,115 @@ def test_upload_check_reports_each_failure(capsys):
     request, post_file = upload_backend(reindex={"error": "onnxruntime missing"})
     assert live_check.upload(env, request=request, post_file=post_file) == 1
     assert "embeddings fail" in capsys.readouterr().out
+
+
+GOOD_FORMATS = {
+    "/generate-flashcards": {"type": "flipcard", "data": {"cards": [{"id": "1", "front": "ATP", "back": "Energy"}]}},
+    "/generate-quiz": {
+        "type": "quiz",
+        "data": {"questions": [{"question": "Why?", "options": ["a", "b", "c", "d"], "correctOptionIndex": 1, "explanation": "x"}]},
+    },
+    "/generate-mindmap": {"type": "mindmap", "data": {"title": "T", "root": {"title": "Root", "children": []}}},
+    "/generate-mini-game": {"type": "mini-game", "data": {"challenges": [{"task": "ATP", "solution": "Energy"}]}},
+}
+
+
+def study_backend(formats=None, chat=None, session_status=200):
+    formats = {**GOOD_FORMATS, **(formats or {})}
+    chat = chat if chat is not None else {"response": "ATP and NADPH", "sources": [{"chunk": 1}]}
+    calls = []
+
+    def post_file(url, name, data, timeout=300):
+        return 200, {"id": "doc-1", "data": {"sections": [{"id": "section-1", "content": "Plants make sugar."}]}}
+
+    def request(url, method="GET", headers=None, timeout=60, body=None):
+        calls.append((method, url, body))
+        path = url.split("/backend", 1)[1]
+        if path == "/api/sections/doc-1":
+            return 200, {}, {"sections": []}
+        if path == "/api/rag/reindex/doc-1":
+            return 200, {}, {"chunks_indexed": 3}
+        if path == "/api/sessions":
+            return session_status, {}, ({"id": "session-1"} if session_status == 200 else {"error": "Document not found"})
+        if path in formats:
+            reply = formats[path]
+            return (reply if isinstance(reply, tuple) else (200, {}, reply))
+        if path == "/api/agent/chat":
+            return 200, {}, chat
+        if path == "/api/sessions/session-1/end":
+            return 200, {}, {"session_id": "session-1"}
+        return 404, {}, None
+
+    request.calls = calls
+    return request, post_file
+
+
+def test_study_check_walks_every_format_and_the_agent(capsys):
+    request, post_file = study_backend()
+    pauses = []
+    env = {"SITE_URL": "https://site.vercel.app", "STUDY_PAUSE_SECONDS": "3"}
+
+    assert live_check.study(env, request=request, post_file=post_file, sleep=pauses.append) == 0
+    paths = [url.split("/backend", 1)[1] for _, url, _ in request.calls]
+    assert paths[-6:] == [
+        "/generate-flashcards", "/generate-quiz", "/generate-mindmap", "/generate-mini-game",
+        "/api/agent/chat", "/api/sessions/session-1/end",
+    ]
+    generate = [body for _, url, body in request.calls if "/generate-" in url]
+    assert all(b == {"text": "Plants make sugar.", "document_id": "doc-1", "section_id": "section-1"} for b in generate)
+    chat = next(body for _, url, body in request.calls if url.endswith("/api/agent/chat"))
+    assert chat["sessionId"] == "session-1" and chat["pipeline"] == "rag"
+    # One pause before each of the five model calls after the upload.
+    assert pauses == [3.0] * 5
+    assert "Study check passed" in capsys.readouterr().out
+
+
+def test_study_check_reports_formats_the_dashboard_cannot_draw(capsys):
+    env = {"SITE_URL": "https://site.vercel.app"}
+    broken = {
+        "/generate-flashcards": {"data": {"cards": []}},
+        "/generate-quiz": {"data": {"questions": [{"question": "Q", "options": ["a", "b"], "correctOptionIndex": 4}]}},
+        "/generate-mindmap": {"id": "x", "title": "No wrapper"},
+        "/generate-mini-game": (503, {}, {"error": "rate limited", "reason": "model_unavailable"}),
+    }
+    request, post_file = study_backend(formats=broken)
+
+    assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
+    out = capsys.readouterr().out
+    assert "no cards with a front and a back" in out
+    assert "valid correctOptionIndex" in out
+    assert "no data object" in out
+    assert "/generate-mini-game answered 503" in out
+
+
+def test_study_check_expects_rag_sources_and_a_session(capsys):
+    env = {"SITE_URL": "https://site.vercel.app"}
+
+    request, post_file = study_backend(chat={"response": "I am not sure", "sources": []})
+    assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
+    assert "without any sources" in capsys.readouterr().out
+
+    request, post_file = study_backend(session_status=404)
+    assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
+    out = capsys.readouterr().out
+    assert "POST /api/sessions answered 404" in out
+    assert "/end" not in "".join(url for _, url, _ in request.calls)
+
+
+def test_study_check_totals_the_model_usage_headers(capsys):
+    request, post_file = study_backend()
+
+    def with_usage(url, method="GET", headers=None, timeout=60, body=None):
+        status, _, reply = request(url, method=method, headers=headers, timeout=timeout, body=body)
+        if "/generate-" in url or url.endswith("/api/agent/chat"):
+            return status, {"X-Model-Usage": "groq calls=1 in=500 out=700"}, reply
+        return status, {}, reply
+
+    env = {"SITE_URL": "https://site.vercel.app"}
+    assert live_check.study(env, request=with_usage, post_file=post_file, sleep=lambda s: None) == 0
+    assert "groq 5 calls, 2500 input and 3500 output tokens" in capsys.readouterr().out
+
+
+def test_add_usage_parses_several_providers():
+    totals = live_check.add_usage({}, "gemini calls=1 in=10 out=20, groq calls=2 in=5 out=x")
+    assert totals == {"gemini": [1, 10, 20], "groq": [2, 5, 0]}

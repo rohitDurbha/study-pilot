@@ -7,6 +7,7 @@ under /backend. The deploy workflow and the daily Live check workflow run
     python live_check.py site     # load the pages, then call the API under SITE_URL/backend
     python live_check.py api      # call the API at BACKEND_URL (CI uses it on a local copy)
     python live_check.py upload   # upload a short note to SITE_URL/backend and read it back
+    python live_check.py study    # upload the note, then generate each study format and chat about it
 
 SITE_URL is the address of the site, such as https://study-pilot.vercel.app.
 When it is empty the check asks the Vercel API for the production address of
@@ -17,7 +18,9 @@ backend to read one short sentence aloud through Edge TTS, which is free and
 needs no key. The upload check runs once
 after each deploy and costs one model call of about 2,000 tokens, because a
 text upload is split into sections by a single prompt. It also loads the
-embedding model inside the function, which nothing else exercises.
+embedding model inside the function, which nothing else exercises. The study
+check runs the upload and then the four study formats and one agent question
+for the first section, about seven model calls paced 40 seconds apart.
 """
 
 from __future__ import annotations
@@ -253,16 +256,9 @@ def multipart_upload(url, name, data: bytes, timeout=300):
         return status, {"error": text[:300]}
 
 
-def upload(environ=None, request=http_request, post_file=multipart_upload, clock=time.monotonic) -> int:
-    """Upload a short note, then read its sections back and index it for RAG."""
-    environ = os.environ if environ is None else environ
-    site_url = find_site(environ, request=request)
-    if not site_url:
-        print("No site to check. Set SITE_URL, or VERCEL_TOKEN once the project is deployed.")
-        return 2
-    base = site_url + BACKEND_PREFIX
+def upload_note(base, request=http_request, post_file=multipart_upload, clock=time.monotonic):
+    """Upload the short note, read it back and index it. Return (problems, doc_id, sections)."""
     problems = []
-
     start = clock()
     status, body = post_file(base + "/upload", UPLOAD_NAME, UPLOAD_TEXT.encode("utf-8"))
     print(f"POST /upload answered {status} in {clock() - start:.1f}s")
@@ -270,7 +266,7 @@ def upload(environ=None, request=http_request, post_file=multipart_upload, clock
     doc_id = (body or {}).get("id")
     if status != 200 or not doc_id or not sections:
         problems.append(f"POST {base}/upload answered {status} with {str(body)[:300]}")
-        return report(problems, "")
+        return problems, None, []
     print(f"Stored {doc_id} with {len(sections)} sections")
 
     status, _, stored = request(f"{base}/api/sections/{doc_id}")
@@ -286,8 +282,169 @@ def upload(environ=None, request=http_request, post_file=multipart_upload, clock
     print(f"POST /api/rag/reindex answered {status} in {clock() - start:.1f}s with {indexed}")
     if status != 200 or not (indexed or {}).get("chunks_indexed"):
         problems.append(f"POST /api/rag/reindex/{doc_id} answered {status} with {indexed}, so embeddings fail on the site")
+    return problems, doc_id, sections
 
+
+def upload(environ=None, request=http_request, post_file=multipart_upload, clock=time.monotonic) -> int:
+    """Upload a short note, then read its sections back and index it for RAG."""
+    environ = os.environ if environ is None else environ
+    site_url = find_site(environ, request=request)
+    if not site_url:
+        print("No site to check. Set SITE_URL, or VERCEL_TOKEN once the project is deployed.")
+        return 2
+    base = site_url + BACKEND_PREFIX
+    problems, _, _ = upload_note(base, request=request, post_file=post_file, clock=clock)
     return report(problems, f"Upload check passed at {base}")
+
+
+# Pause between the routes that call a model. Groq lists 8K tokens per minute
+# for openai/gpt-oss-120b and each generation prompt here is about 500 tokens
+# in and at most a few thousand out, so 40 seconds keeps two calls well under
+# a minute's allowance even when a reply runs long.
+DEFAULT_STUDY_PAUSE_SECONDS = 40.0
+
+
+def add_usage(totals, header):
+    """Add one X-Model-Usage header ("groq calls=1 in=512 out=900, ...") to totals."""
+    for part in (header or "").split(","):
+        words = part.split()
+        if not words:
+            continue
+        counts = dict(word.split("=", 1) for word in words[1:] if "=" in word)
+        spent = totals.setdefault(words[0], [0, 0, 0])
+        for i, key in enumerate(("calls", "in", "out")):
+            try:
+                spent[i] += int(counts.get(key, 0))
+            except ValueError:
+                pass
+    return totals
+
+
+def _usage_header(headers):
+    for name, value in (headers or {}).items():
+        if name.lower() == "x-model-usage":
+            return value
+    return ""
+
+
+def _shape_problem(kind, body):
+    """Return why a generated study format cannot be drawn, or "" when it can."""
+    data = (body or {}).get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        return f"{kind} reply has no data object"
+    if kind == "flashcards":
+        cards = data.get("cards")
+        if not cards or not all(isinstance(c, dict) and c.get("front") and c.get("back") for c in cards):
+            return "flashcards reply has no cards with a front and a back"
+    elif kind == "quiz":
+        questions = data.get("questions")
+        ok = bool(questions) and all(
+            isinstance(q, dict)
+            and q.get("question")
+            and isinstance(q.get("options"), list)
+            and len(q["options"]) >= 2
+            and isinstance(q.get("correctOptionIndex"), int)
+            and 0 <= q["correctOptionIndex"] < len(q["options"])
+            for q in questions
+        )
+        if not ok:
+            return "quiz reply has no questions with options and a valid correctOptionIndex"
+    elif kind == "mindmap":
+        root = data.get("root")
+        if not isinstance(root, dict) or not root.get("title") or not isinstance(root.get("children"), list):
+            return "mind map reply has no root with a title and children"
+    elif kind == "mini game":
+        challenges = data.get("challenges")
+        if not challenges or not all(isinstance(c, dict) and c.get("task") and c.get("solution") for c in challenges):
+            return "mini game reply has no challenges with a task and a solution"
+    return ""
+
+
+STUDY_FORMATS = (
+    ("flashcards", "/generate-flashcards"),
+    ("quiz", "/generate-quiz"),
+    ("mindmap", "/generate-mindmap"),
+    ("mini game", "/generate-mini-game"),
+)
+
+
+def study(environ=None, request=http_request, post_file=multipart_upload, clock=time.monotonic, sleep=time.sleep) -> int:
+    """Walk a student's path on the live backend.
+
+    Upload the note, start a study session, generate each study format for
+    the first section, ask the agent a question through RAG, then end the
+    session. That is seven model calls (one for the upload, four formats and
+    one chat, plus a possible fallback), paced by STUDY_PAUSE_SECONDS.
+    """
+    environ = os.environ if environ is None else environ
+    site_url = find_site(environ, request=request)
+    if not site_url:
+        print("No site to check. Set SITE_URL, or VERCEL_TOKEN once the project is deployed.")
+        return 2
+    base = site_url + BACKEND_PREFIX
+    try:
+        pause = float(environ.get("STUDY_PAUSE_SECONDS") or DEFAULT_STUDY_PAUSE_SECONDS)
+    except ValueError:
+        pause = DEFAULT_STUDY_PAUSE_SECONDS
+
+    problems, doc_id, sections = upload_note(base, request=request, post_file=post_file, clock=clock)
+    if not doc_id:
+        return report(problems, "")
+    section = sections[0]
+
+    status, _, started = request(f"{base}/api/sessions", method="POST", body={"document_id": doc_id})
+    session_id = (started or {}).get("id")
+    print(f"POST /api/sessions answered {status}")
+    if status != 200 or not session_id:
+        problems.append(f"POST /api/sessions answered {status} with {started}")
+
+    usage = {}
+    payload = {"text": section.get("content", ""), "document_id": doc_id, "section_id": section.get("id")}
+    for kind, path in STUDY_FORMATS:
+        sleep(pause)
+        start = clock()
+        status, headers, body = request(base + path, method="POST", body=payload, timeout=120)
+        spent = _usage_header(headers)
+        add_usage(usage, spent)
+        print(f"POST {path} answered {status} in {clock() - start:.1f}s" + (f", {spent}" if spent else ""))
+        if status != 200:
+            problems.append(f"POST {path} answered {status} with {str(body)[:300]}")
+            continue
+        problem = _shape_problem(kind, body)
+        if problem:
+            problems.append(f"POST {path}: {problem}. Reply was {str(body)[:300]}")
+
+    sleep(pause)
+    chat = {
+        "message": "What does the Calvin cycle use from the light reactions?",
+        "sessionId": session_id,
+        "pipeline": "rag",
+        "context": {"documentTitle": UPLOAD_NAME},
+    }
+    start = clock()
+    status, headers, answer = request(base + "/api/agent/chat", method="POST", body=chat, timeout=120)
+    spent = _usage_header(headers)
+    add_usage(usage, spent)
+    print(
+        f"POST /api/agent/chat answered {status} in {clock() - start:.1f}s with "
+        f"{len((answer or {}).get('sources') or [])} sources" + (f", {spent}" if spent else "")
+    )
+    if status != 200 or not (answer or {}).get("response"):
+        problems.append(f"POST /api/agent/chat answered {status} with {str(answer)[:300]}")
+    elif session_id and not (answer or {}).get("sources"):
+        problems.append("POST /api/agent/chat with the RAG pipeline answered without any sources from the note")
+
+    if session_id:
+        status, _, ended = request(f"{base}/api/sessions/{session_id}/end", method="POST", body={})
+        print(f"POST /api/sessions/{{id}}/end answered {status}")
+        if status != 200:
+            problems.append(f"POST /api/sessions/{session_id}/end answered {status} with {ended}")
+
+    for provider, (calls, tokens_in, tokens_out) in sorted(usage.items()):
+        print(f"Model usage after the upload: {provider} {calls} calls, {tokens_in} input and {tokens_out} output tokens")
+    if not usage:
+        print("No X-Model-Usage header came back, so the model usage after the upload is unknown")
+    return report(problems, f"Study check passed at {base}")
 
 
 def report(problems, success) -> int:
@@ -300,7 +457,7 @@ def report(problems, success) -> int:
 
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    commands = {"site": site, "api": api, "upload": upload}
+    commands = {"site": site, "api": api, "upload": upload, "study": study}
     if command not in commands:
         print(__doc__)
         sys.exit(2)

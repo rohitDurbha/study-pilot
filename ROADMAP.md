@@ -63,12 +63,18 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [x] b. Run it in the Deploy and daily Live check workflows and keep the screenshot as an artifact.
   - [x] c. Ask the backend to read a short sentence aloud in the live check, since the site quietly falls back to the browser voice when Edge TTS fails and the failure would otherwise go unseen.
 
+- [ ] 10. Walk a student's whole path on the live site after every deploy, because the live checks only uploaded a note and never generated study content or asked the agent anything.
+  - [x] a. Add `python live_check.py study`, which uploads the note, starts a session, generates flashcards, a quiz, a mind map and a mini game for the first section, asks the agent a question through RAG and ends the session, and fails when a reply is not 200 or has a shape the dashboard cannot draw (no cards, a quiz answer index outside its options, a mind map without a root, a game without pairs, a RAG answer without sources). Model calls are paced 40 seconds apart, and the Deploy workflow runs it in place of the upload step.
+  - [x] b. Report the model calls and tokens each request spent in an `X-Model-Usage` header, log them in the function, and print the totals per provider in the deploy log so overuse of the free tiers shows up there.
+  - [ ] c. Fix whatever the first runs find on the live site and log it under "Bugs found on the live site".
+
 ## Needs Rohit
 
 - Create free Groq and Gemini API keys and add them as GROQ_API_KEY and GEMINI_API_KEY in backend/.env. Every backend module now goes through backend/llm.py, which tries Groq first and falls back to Gemini, so no feature that generates content will work until at least one key is set. Afterwards run `python3 smoke_llm.py` inside backend/ to confirm that both keys and the default model names work.
 - Done. `GROQ_API_KEY` and `GEMINI_API_KEY` are saved as repository secrets.
 - Done. `VERCEL_TOKEN` is saved and the site deploys on every push.
 - `HF_TOKEN` is no longer needed here. The Deploy backend run on 2026-11-30 used it and Hugging Face refused with "402 Payment Required ... hosting Gradio and Docker Spaces on free cpu-basic requires a PRO subscription", which is why the backend moved to Vercel. You can delete the secret if you like.
+- Check the Groq limits for `openai/gpt-oss-120b` on console.groq.com/settings/limits. Groq's rate limits page now says its table (30 requests and 8K tokens a minute, 1K requests and 200K tokens a day) shows the Developer plan base limits and that exact limits for an account are on that settings page, so a free account may be lower. The code is sized to those numbers with room to spare.
 - Check the Gemini free tier limits for `gemini-3.5-flash-lite` in Google AI Studio under Rate limits, because Google only shows them there. The code assumes conservative limits until you confirm.
 - Durable storage for item 7b, which matters more now that the site is live, because each Vercel function instance has its own SQLite file in /tmp and an uploaded document can vanish between requests. Create a free Turso database (for example `turso db create study-pilot`), then add its URL from `turso db show study-pilot --url` as the `TURSO_DATABASE_URL` repository secret and a token from `turso db tokens create study-pilot` as `TURSO_AUTH_TOKEN`. The next deploy passes both to the Vercel function, and the live check then confirms that `/health` reports durable storage.
 - Optional. Host the original demo clip somewhere public and set NEXT_PUBLIC_DEMO_VIDEO_URL if you want the video component to show it.

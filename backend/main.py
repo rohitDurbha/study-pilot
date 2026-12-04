@@ -1,10 +1,11 @@
 import logging
 
-from flask import Flask, jsonify
+from flask import Flask, g, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
 from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
+import llm
 from routes.agent import agent_bp
 from routes.documents import documents_bp
 from routes.evaluation import evaluation_bp
@@ -53,6 +54,15 @@ def request_too_large(_error):
 def bad_request(error):
     """Answer a malformed request with JSON the frontend can show, not an HTML page."""
     return jsonify({"error": error.description or "Bad request"}), 400
+
+
+@app.after_request
+def report_model_usage(response):
+    """Tell the caller how many model calls and tokens this request spent."""
+    usage = g.get("llm_usage")
+    if usage:
+        response.headers[llm.USAGE_HEADER] = llm.usage_header(usage)
+    return response
 
 
 for blueprint in (generation_bp, documents_bp, sessions_bp, agent_bp, media_bp, evaluation_bp):
