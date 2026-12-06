@@ -84,7 +84,15 @@ export default function Dashboard() {
   const [studioMinimized, setStudioMinimized] = useState(false);
   const [agentMessage, setAgentMessage] = useState<AgentMessage | null>(null);
 
-  const [documentId, setDocumentId] = useState<string | null>(null);
+  const [documentId, setDocumentIdState] = useState<string | null>(null);
+  // loadSection runs right after a document is picked or uploaded, before React
+  // has re-rendered with the new id, so it reads the id from this ref. Reading
+  // the state there sent progress for a fresh upload to the previous document.
+  const documentIdRef = useRef<string | null>(null);
+  const setDocumentId = useCallback((id: string | null) => {
+    documentIdRef.current = id;
+    setDocumentIdState(id);
+  }, []);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [currentContentType, setCurrentContentType] = useState('text');
   const [focusScore, setFocusScore] = useState(0);
@@ -190,11 +198,12 @@ export default function Dashboard() {
     summaryTextRef.current = section.content;
 
     // Update progress to in_progress
-    if (documentId) {
-      updateSectionProgress(documentId, sectionId, 'in_progress').catch(() => {});
+    const docId = documentIdRef.current;
+    if (docId) {
+      updateSectionProgress(docId, sectionId, 'in_progress').catch(() => {});
       setSections(prev => prev.map(s => (s.id === sectionId ? advanceSection(s, 'in_progress') : s)));
     }
-  }, [documentId]);
+  }, []);
 
   // Upload a new file
   const handleFileUpload = useCallback(async (files: File[]) => {
@@ -256,7 +265,7 @@ export default function Dashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [loadSection]);
+  }, [loadSection, setDocumentId]);
 
   // Handle content type switch (from tabs)
   const handleContentTypeRequest = useCallback(async (type: string) => {

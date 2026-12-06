@@ -20,7 +20,8 @@ after each deploy and costs one model call of about 2,000 tokens, because a
 text upload is split into sections by a single prompt. It also loads the
 embedding model inside the function, which nothing else exercises. The study
 check runs the upload and then the four study formats and one agent question
-for the first section, about seven model calls paced 40 seconds apart.
+for the first section, then uploads the note once more, about eight model
+calls paced 40 seconds apart.
 """
 
 from __future__ import annotations
@@ -372,9 +373,10 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
     """Walk a student's path on the live backend.
 
     Upload the note, start a study session, generate each study format for
-    the first section, ask the agent a question through RAG, then end the
-    session. That is seven model calls (one for the upload, four formats and
-    one chat, plus a possible fallback), paced by STUDY_PAUSE_SECONDS.
+    the first section, ask the agent a question through RAG, end the session
+    and upload the note a second time. That is eight model calls (two uploads,
+    four formats and one chat, plus a possible fallback), paced by
+    STUDY_PAUSE_SECONDS.
     """
     environ = os.environ if environ is None else environ
     site_url = find_site(environ, request=request)
@@ -439,6 +441,18 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
         print(f"POST /api/sessions/{{id}}/end answered {status}")
         if status != 200:
             problems.append(f"POST /api/sessions/{session_id}/end answered {status} with {ended}")
+
+    # A second upload on a warm instance used to fail, because every document
+    # numbered its sections section-1, section-2 and the table keys on that id.
+    sleep(pause)
+    start = clock()
+    status, again = post_file(base + "/upload", UPLOAD_NAME, UPLOAD_TEXT.encode("utf-8"))
+    print(f"Second POST /upload answered {status} in {clock() - start:.1f}s")
+    second = ((again or {}).get("data") or {}).get("sections") or []
+    if status != 200 or not second:
+        problems.append(f"A second POST {base}/upload answered {status} with {str(again)[:300]}")
+    elif {s.get("id") for s in second} & {s.get("id") for s in sections}:
+        problems.append("The second upload reused the section ids of the first, so the two documents share progress")
 
     for provider, (calls, tokens_in, tokens_out) in sorted(usage.items()):
         print(f"Model usage after the upload: {provider} {calls} calls, {tokens_in} input and {tokens_out} output tokens")

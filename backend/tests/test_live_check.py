@@ -254,13 +254,20 @@ GOOD_FORMATS = {
 }
 
 
-def study_backend(formats=None, chat=None, session_status=200):
+def study_backend(formats=None, chat=None, session_status=200, reused_ids=None):
     formats = {**GOOD_FORMATS, **(formats or {})}
     chat = chat if chat is not None else {"response": "ATP and NADPH", "sources": [{"chunk": 1}]}
     calls = []
 
+    uploads = []
+
     def post_file(url, name, data, timeout=300):
-        return 200, {"id": "doc-1", "data": {"sections": [{"id": "section-1", "content": "Plants make sugar."}]}}
+        uploads.append(name)
+        if len(uploads) > 1 and reused_ids is not None:
+            return 200, {"id": "doc-2", "data": {"sections": [{"id": reused_ids, "content": "Plants make sugar."}]}}
+        doc = f"doc-{len(uploads)}"
+        section = "section-1" if len(uploads) == 1 else f"{doc}-section-1"
+        return 200, {"id": doc, "data": {"sections": [{"id": section, "content": "Plants make sugar."}]}}
 
     def request(url, method="GET", headers=None, timeout=60, body=None):
         calls.append((method, url, body))
@@ -281,6 +288,7 @@ def study_backend(formats=None, chat=None, session_status=200):
         return 404, {}, None
 
     request.calls = calls
+    post_file.uploads = uploads
     return request, post_file
 
 
@@ -299,8 +307,9 @@ def test_study_check_walks_every_format_and_the_agent(capsys):
     assert all(b == {"text": "Plants make sugar.", "document_id": "doc-1", "section_id": "section-1"} for b in generate)
     chat = next(body for _, url, body in request.calls if url.endswith("/api/agent/chat"))
     assert chat["sessionId"] == "session-1" and chat["pipeline"] == "rag"
-    # One pause before each of the five model calls after the upload.
-    assert pauses == [3.0] * 5
+    # One pause before each of the six model calls after the first upload.
+    assert pauses == [3.0] * 6
+    assert len(post_file.uploads) == 2
     assert "Study check passed" in capsys.readouterr().out
 
 
@@ -353,3 +362,11 @@ def test_study_check_totals_the_model_usage_headers(capsys):
 def test_add_usage_parses_several_providers():
     totals = live_check.add_usage({}, "gemini calls=1 in=10 out=20, groq calls=2 in=5 out=x")
     assert totals == {"gemini": [1, 10, 20], "groq": [2, 5, 0]}
+
+
+def test_study_check_fails_when_a_second_upload_reuses_section_ids(capsys):
+    env = {"SITE_URL": "https://site.vercel.app"}
+    request, post_file = study_backend(reused_ids="section-1")
+
+    assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
+    assert "reused the section ids" in capsys.readouterr().out

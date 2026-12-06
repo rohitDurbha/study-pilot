@@ -6,6 +6,7 @@ import json
 import pytest
 from sqlalchemy.orm import sessionmaker
 
+import agent_engine
 import database
 from conftest import fresh_engine
 import embeddings
@@ -196,7 +197,7 @@ def test_markdown_upload_saves_sections_and_progress(client, replies, db_session
     body = resp.get_json()
     assert body["type"] == "sectioned"
     assert body["data"]["title"] == "Photosynthesis"
-    assert [s["id"] for s in body["data"]["sections"]] == ["section-1", "section-2"]
+    assert [s["id"] for s in body["data"]["sections"]] == [f"{body['id']}-section-1", f"{body['id']}-section-2"]
     assert "Plants use light." in prompts[0]
 
     db = db_session()
@@ -207,6 +208,48 @@ def test_markdown_upload_saves_sections_and_progress(client, replies, db_session
     statuses = {p.status for p in db.query(database.SectionProgress).filter_by(document_id=body["id"])}
     assert statuses == {"not_started"}
     assert db.query(database.ChunkEmbedding).filter_by(document_id=body["id"]).count() >= 2
+    db.close()
+
+
+def test_a_second_upload_gets_its_own_section_ids(client, replies, db_session, monkeypatch):
+    """Section ids used to be section-1, section-2 for every document, and the
+    section table keys on them, so every upload after the first one failed
+    with a UNIQUE constraint error once the database outlived one upload."""
+    queue, _ = replies
+    reply = json.dumps({
+        "title": "Notes",
+        "sections": [{"title": "One", "content": "## One\n\nFirst."}, {"title": "Two", "content": "## Two\n\nSecond."}],
+    })
+    queue.extend([reply, reply])
+
+    class TinyEmbedder:
+        def embed(self, texts, batch_size=256):
+            for text in texts:
+                yield [float(len(text)), 1.0]
+
+    embeddings.set_embedder(TinyEmbedder())
+    ids = []
+    try:
+        for name in ("first.md", "second.md"):
+            resp = client.post(
+                "/upload",
+                data={"file": (io.BytesIO(b"# Notes\n\nSome text."), name)},
+                content_type="multipart/form-data",
+            )
+            assert resp.status_code == 200, resp.get_json()
+            ids.append([s["id"] for s in resp.get_json()["data"]["sections"]])
+    finally:
+        embeddings.set_embedder(None)
+
+    assert len(set(ids[0]) | set(ids[1])) == 4
+    monkeypatch.setattr(agent_engine, "SessionLocal", db_session)
+    first_doc = ids[0][0].rsplit("-section-", 1)[0]
+    resp = client.post(f"/api/sections/{first_doc}/{ids[0][0]}/progress", json={"status": "read"})
+    assert resp.status_code == 200
+    db = db_session()
+    assert db.query(database.DocumentSection).count() == 4
+    read = [p.section_id for p in db.query(database.SectionProgress).filter_by(status="read")]
+    assert read == [ids[0][0]]
     db.close()
 
 

@@ -49,6 +49,10 @@ def upload_pdf():
             result = process_text_document(text_content, filename)
 
         doc_id = f"doc-{uuid.uuid4()}"
+        # The section table keys on the section id alone, so the processor's
+        # section-1, section-2 would clash with every earlier upload.
+        for section in result.get("sections", []):
+            section["id"] = f"{doc_id}-{section['id']}"
 
         # Save document to DB
         db = database.SessionLocal()
