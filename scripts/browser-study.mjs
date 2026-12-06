@@ -1,0 +1,182 @@
+// Walks a student's path through the dashboard in headless Chromium: upload a
+// note through the upload dialog, open every study tab, move to the next
+// section, ask the assistant a question, then upload a second note and read
+// it. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
+// on a tab that never draws its content. The HTTP study check in
+// backend/live_check.py calls the same routes but cannot see what the
+// dashboard sends, and the first walk found that a second upload failed and
+// that progress went to the previously open document.
+//
+// CI runs it against a local copy whose backend talks to
+// backend/fake_model_server.py, so it spends no Groq or Gemini quota.
+//
+//   SITE_URL=http://localhost:3000 BACKEND_URL=http://127.0.0.1:5005 node scripts/browser-study.mjs
+//
+// Playwright is not a project dependency. CI installs it for this step with
+// `npm install --no-save playwright@1.63.0`.
+
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Headless Chromium has no camera, and the fonts and MediaPipe files come from
+// CDNs the runner may not reach. None of that is the study path.
+const IGNORED_CONSOLE = [/camera/i, /getUserMedia/i, /MediaPipe/i, /NotFoundError/i, /Requested device not found/i];
+
+// Each tab and what it shows once its content is drawn.
+export const TABS = [
+  { name: 'Flashcards', shows: { text: /Card 1 of/ } },
+  { name: 'Quiz', shows: { text: /Question 1 of/ } },
+  { name: 'Mind Map', shows: { selector: '.react-flow__node' } },
+  { name: 'Game', shows: { role: 'button', label: 'Submit' } },
+];
+
+export const NOTE = `# Photosynthesis
+
+Plants capture light with chlorophyll. The light reactions make ATP and NADPH,
+and the Calvin cycle uses them to fix carbon dioxide into sugar.
+`;
+
+/** True when a request went to the site or its backend rather than a CDN. */
+export function isOurs(url, site, backend) {
+  return url.startsWith(site) || (backend && url.startsWith(backend)) || url.includes('/backend/');
+}
+
+/** Problems worth failing on, from what the walk saw. */
+export function studyProblems({ site, backend, pageErrors, responses, failedRequests, steps }) {
+  const problems = [];
+  for (const { name, ok, detail } of steps) {
+    if (!ok) problems.push(`${name} did not work${detail ? `: ${detail}` : ''}`);
+  }
+  for (const message of pageErrors) problems.push(`uncaught error on the page: ${message}`);
+  for (const { method, url, status } of responses) {
+    if (status >= 400 && isOurs(url, site, backend)) problems.push(`${method} ${url} answered ${status}`);
+  }
+  for (const { url, error } of failedRequests) {
+    if (isOurs(url, site, backend)) problems.push(`${url} failed: ${error}`);
+  }
+  return problems;
+}
+
+export function isIgnoredConsole(text) {
+  return IGNORED_CONSOLE.some((pattern) => pattern.test(text));
+}
+
+function shownLocator(page, shows) {
+  if (shows.selector) return page.locator(shows.selector).first();
+  if (shows.role) return page.getByRole(shows.role, { name: shows.label, exact: true });
+  return page.getByText(shows.text).first();
+}
+
+async function main() {
+  const site = (process.env.SITE_URL || process.argv[2] || '').trim().replace(/\/+$/, '');
+  const backend = (process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+  if (!site) {
+    console.log('Set SITE_URL to the site to walk.');
+    return 2;
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'study-walk-'));
+  const notes = ['photosynthesis.md', 'photosynthesis-again.md'].map((name) => {
+    const path = join(folder, name);
+    writeFileSync(path, NOTE);
+    return path;
+  });
+
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const pageErrors = [];
+  const responses = [];
+  const failedRequests = [];
+  const steps = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !isIgnoredConsole(msg.text())) console.log(`console error: ${msg.text().slice(0, 300)}`);
+  });
+  page.on('response', (res) => responses.push({ method: res.request().method(), url: res.url(), status: res.status() }));
+  page.on('requestfailed', (req) => {
+    const error = req.failure()?.errorText ?? 'failed';
+    if (error !== 'net::ERR_ABORTED') failedRequests.push({ url: req.url(), error });
+  });
+
+  async function step(name, run) {
+    try {
+      await run();
+      steps.push({ name, ok: true });
+      console.log(`ok   ${name}`);
+    } catch (err) {
+      const detail = err.message.split('\n')[0];
+      steps.push({ name, ok: false, detail });
+      console.log(`FAIL ${name}: ${detail}`);
+    }
+  }
+
+  async function upload(path) {
+    const reply = page.waitForResponse((res) => res.url().endsWith('/upload') && res.request().method() === 'POST', { timeout: 180000 });
+    await page.getByRole('button', { name: /Add Source/ }).click();
+    await page.locator('input[type=file]').setInputFiles(path);
+    const res = await reply;
+    if (res.status() !== 200) throw new Error(`POST /upload answered ${res.status()}`);
+    const body = await res.json();
+    await page.getByRole('button', { name: 'Done with this section' }).waitFor({ timeout: 30000 });
+    return body.data.sections;
+  }
+
+  try {
+    await page.goto(`${site}/dashboard`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.getByRole('button', { name: /Add Source/ }).waitFor({ timeout: 90000 });
+
+    let sections = [];
+    await step('uploading a note', async () => {
+      sections = await upload(notes[0]);
+    });
+    for (const tab of TABS) {
+      await step(`the ${tab.name} tab`, async () => {
+        await page.getByRole('button', { name: tab.name, exact: true }).click();
+        await shownLocator(page, tab.shows).waitFor({ timeout: 120000 });
+      });
+    }
+    if (sections.length > 1) {
+      await step('opening the second section', async () => {
+        await page.getByRole('button', { name: 'Reading', exact: true }).click();
+        await page.getByRole('button', { name: new RegExp(sections[1].title) }).first().click();
+        await page.getByRole('heading', { name: sections[1].title }).first().waitFor({ timeout: 15000 });
+      });
+    }
+    await step('asking the assistant', async () => {
+      await page.getByRole('button', { name: /Study Assistant/ }).first().click();
+      const box = page.getByPlaceholder(/Search/);
+      await box.fill('What does the Calvin cycle use?');
+      const reply = page.waitForResponse((res) => res.url().includes('/api/agent/chat'), { timeout: 120000 });
+      await box.press('Enter');
+      const res = await reply;
+      if (res.status() !== 200) throw new Error(`POST /api/agent/chat answered ${res.status()}`);
+      await page.getByRole('button', { name: 'Quiz me' }).waitFor({ timeout: 15000 });
+    });
+    await step('uploading a second note', async () => {
+      await page.keyboard.press('Escape');
+      await upload(notes[1]);
+    });
+    await step('reloading keeps the documents', async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Done with this section' }).waitFor({ timeout: 60000 });
+    });
+  } catch (err) {
+    steps.push({ name: 'loading the dashboard', ok: false, detail: err.message.split('\n')[0] });
+  }
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'browser-study.png' }).catch(() => {});
+  await browser.close();
+
+  const problems = studyProblems({ site, backend, pageErrors, responses, failedRequests, steps });
+  if (problems.length) {
+    console.log('Browser study walk failed:\n  ' + problems.join('\n  '));
+    return 1;
+  }
+  console.log(`Browser study walk passed for ${site}.`);
+  return 0;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().then((code) => process.exit(code), (err) => { console.error(err); process.exit(1); });
+}

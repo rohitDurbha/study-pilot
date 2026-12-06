@@ -21,8 +21,11 @@ The site and the backend now go to one free Vercel project, deployed from GitHub
 
 Every session opens the live link first, adds anything broken here, and fixes these before the numbered items.
 
-- None logged yet. The first check on 2026-12-02 loaded the home and dashboard pages, `/backend/health` and `/backend/api/documents`.
+- The first check on 2026-12-02 loaded the home and dashboard pages, `/backend/health` and `/backend/api/documents` without trouble.
 - [x] Section progress went backwards (found 2026-12-03 by driving the dashboard in a real browser against the deployed code). Opening a section sends `in_progress`, and leaving the reading tab or clicking "Done with this section" sends `read`, and the backend stored whatever arrived. A mastered section therefore came back as "Reading..." after a reload, and the agent sent the student back to a section they had already passed. Progress now only moves forward (not started, reading, read, tested, mastered) on both the backend and the dashboard, a worse quiz retake keeps the best score, and an unknown status answers 400.
+
+- [x] A second upload failed (found 2026-12-06 by walking the dashboard in a browser against a local copy). The document processor numbers every document's sections `section-1`, `section-2`, and the section table keys on that id alone, so any upload after the first answered 500 with a UNIQUE constraint error whenever the database outlived one upload. On the live site that hit any warm function instance, and with Turso it would have hit every upload after the first. Section ids now start with the document id.
+- [x] Progress went to the previously open document (found 2026-12-06 in the same walk). After an upload, or when a document was picked, the dashboard marked the first section as being read using the document id from before the change, because the new id had not reached React state yet. Before the id fix this quietly moved the old document's `section-1`, and on a reload the first section was never marked at all. The dashboard now keeps the current document id in a ref that is updated as soon as the document changes.
 
 ## Items
 
@@ -63,10 +66,11 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [x] b. Run it in the Deploy and daily Live check workflows and keep the screenshot as an artifact.
   - [x] c. Ask the backend to read a short sentence aloud in the live check, since the site quietly falls back to the browser voice when Edge TTS fails and the failure would otherwise go unseen.
 
-- [ ] 10. Walk a student's whole path on the live site after every deploy, because the live checks only uploaded a note and never generated study content or asked the agent anything.
+- [x] 10. Walk a student's whole path on the live site after every deploy, because the live checks only uploaded a note and never generated study content or asked the agent anything.
   - [x] a. Add `python live_check.py study`, which uploads the note, starts a session, generates flashcards, a quiz, a mind map and a mini game for the first section, asks the agent a question through RAG and ends the session, and fails when a reply is not 200 or has a shape the dashboard cannot draw (no cards, a quiz answer index outside its options, a mind map without a root, a game without pairs, a RAG answer without sources). Model calls are paced 40 seconds apart, and the Deploy workflow runs it in place of the upload step.
   - [x] b. Report the model calls and tokens each request spent in an `X-Model-Usage` header, log them in the function, and print the totals per provider in the deploy log so overuse of the free tiers shows up there.
-  - [ ] c. Fix whatever the first runs find on the live site and log it under "Bugs found on the live site".
+  - [x] c. Fix whatever the first runs find on the live site and log it under "Bugs found on the live site". The first study check on 2026-12-04 passed with five Groq calls and about 3,700 tokens. Walking the same path through the dashboard found the two bugs logged above, and both are fixed. The study check now uploads the note a second time, so a second upload that fails on the live site turns the deploy red.
+  - [x] d. Walk the same path through the dashboard in CI with `scripts/browser-study.mjs` (upload, every study tab, the next section, the assistant, a second upload, a reload), failing on page errors, backend 4xx or 5xx answers and tabs that never draw. The backend talks to `backend/fake_model_server.py` through the new `GROQ_API_URL` setting, so the walk spends no quota.
 
 ## Needs Rohit
 

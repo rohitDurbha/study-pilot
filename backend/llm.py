@@ -12,6 +12,8 @@ Every setting lives in LLMConfig and is read from environment variables.
     GEMINI_API_KEY          key from aistudio.google.com (free tier)
     LLM_PROVIDERS           comma separated order, default "groq,gemini"
     GROQ_MODEL              default "openai/gpt-oss-120b"
+    GROQ_API_URL            chat completions address, default Groq's own (CI points it at
+                            fake_model_server.py so the browser walk spends no quota)
     GEMINI_MODEL            default "gemini-3.5-flash-lite"
     GROQ_REASONING_EFFORT   low, medium or high for reasoning models, default "low"
     LLM_TIMEOUT_SECONDS     per request timeout, default 60
@@ -66,6 +68,7 @@ class LLMConfig:
     groq_reasoning_effort: str = DEFAULT_REASONING_EFFORT
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     pdf_text_limit: int = DEFAULT_PDF_TEXT_LIMIT
+    groq_url: str = GROQ_URL
 
     def api_key(self, provider: str) -> str:
         return self.groq_api_key if provider == "groq" else self.gemini_api_key
@@ -121,6 +124,7 @@ def load_config(env: Mapping[str, str] | None = None) -> LLMConfig:
         or DEFAULT_REASONING_EFFORT,
         timeout_seconds=_number(env, "LLM_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS, float),
         pdf_text_limit=_number(env, "LLM_PDF_TEXT_LIMIT", DEFAULT_PDF_TEXT_LIMIT, int),
+        groq_url=(env.get("GROQ_API_URL") or "").strip() or GROQ_URL,
     )
 
 
@@ -174,7 +178,7 @@ def _call_groq(config, session, system, history, max_tokens, pdf_bytes, json_mod
         body["reasoning_effort"] = config.groq_reasoning_effort
 
     resp = session.post(
-        GROQ_URL,
+        config.groq_url,
         json=body,
         headers={"Authorization": f"Bearer {config.groq_api_key}"},
         timeout=config.timeout_seconds,

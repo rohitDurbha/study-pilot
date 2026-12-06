@@ -119,6 +119,12 @@ def test_load_config_reads_overrides():
     assert config.pdf_text_limit == 1000
 
 
+def test_groq_address_defaults_to_groq_and_can_point_at_a_fake_server():
+    assert llm.load_config({}).groq_url == llm.GROQ_URL
+    fake = "http://127.0.0.1:8799/v1/chat/completions"
+    assert llm.load_config({"GROQ_API_URL": f" {fake} "}).groq_url == fake
+
+
 def test_load_config_ignores_bad_numbers():
     config = llm.load_config({"LLM_TIMEOUT_SECONDS": "soon"})
     assert config.timeout_seconds == llm.DEFAULT_TIMEOUT_SECONDS
