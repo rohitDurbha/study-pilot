@@ -254,7 +254,7 @@ GOOD_FORMATS = {
 }
 
 
-def study_backend(formats=None, chat=None, session_status=200, reused_ids=None):
+def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, restore=None):
     formats = {**GOOD_FORMATS, **(formats or {})}
     chat = chat if chat is not None else {"response": "ATP and NADPH", "sources": [{"chunk": 1}]}
     calls = []
@@ -285,6 +285,8 @@ def study_backend(formats=None, chat=None, session_status=200, reused_ids=None):
             return 200, {}, chat
         if path == "/api/sessions/session-1/end":
             return 200, {}, {"session_id": "session-1"}
+        if path.startswith("/api/documents/") and path.endswith("/restore"):
+            return restore if restore is not None else (200, {}, {"restored": True, "sections": len(body["sections"])})
         return 404, {}, None
 
     request.calls = calls
@@ -299,10 +301,12 @@ def test_study_check_walks_every_format_and_the_agent(capsys):
 
     assert live_check.study(env, request=request, post_file=post_file, sleep=pauses.append) == 0
     paths = [url.split("/backend", 1)[1] for _, url, _ in request.calls]
-    assert paths[-6:] == [
+    assert paths[-7:-1] == [
         "/generate-flashcards", "/generate-quiz", "/generate-mindmap", "/generate-mini-game",
         "/api/agent/chat", "/api/sessions/session-1/end",
     ]
+    # The last call restores the note under a new id after the second upload.
+    assert paths[-1].startswith("/api/documents/doc-") and paths[-1].endswith("/restore")
     generate = [body for _, url, body in request.calls if "/generate-" in url]
     assert all(b == {"text": "Plants make sugar.", "document_id": "doc-1", "section_id": "section-1"} for b in generate)
     chat = next(body for _, url, body in request.calls if url.endswith("/api/agent/chat"))
@@ -370,3 +374,37 @@ def test_study_check_fails_when_a_second_upload_reuses_section_ids(capsys):
 
     assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
     assert "reused the section ids" in capsys.readouterr().out
+
+
+def test_restore_check_copies_the_sections_under_a_new_document_id(capsys):
+    sent = []
+
+    def request(url, method="GET", headers=None, timeout=60, body=None):
+        sent.append((method, url, body))
+        return 200, {}, {"id": "doc-new", "restored": True, "sections": 2}
+
+    sections = [{"id": "doc-old-section-1", "title": "A", "content": "a"}, {"id": "section-2", "title": "B", "content": "b"}]
+    assert live_check.restore_check("https://site/backend", "doc-old", sections, request=request, new_id="doc-new") == []
+    method, url, body = sent[0]
+    assert (method, url) == ("POST", "https://site/backend/api/documents/doc-new/restore")
+    assert [s["id"] for s in body["sections"]] == ["doc-new-section-1", "doc-new-section-2"]
+    assert body["filename"] == live_check.UPLOAD_NAME
+
+
+def test_restore_check_with_a_generated_id_matches_what_the_backend_accepts():
+    import re
+    from routes.documents import DOC_ID_PATTERN
+
+    seen = []
+    live_check.restore_check("https://site/backend", "doc-1", [{"id": "doc-1-section-1"}],
+                             request=lambda url, **kw: seen.append(url) or (200, {}, {"restored": True, "sections": 1}))
+    doc_id = re.search(r"/api/documents/([^/]+)/restore", seen[0]).group(1)
+    assert DOC_ID_PATTERN.match(doc_id)
+
+
+def test_study_check_fails_when_a_restore_is_refused(capsys):
+    env = {"SITE_URL": "https://site.vercel.app"}
+    request, post_file = study_backend(restore=(404, {}, None))
+
+    assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
+    assert "a lost document cannot come back" in capsys.readouterr().out

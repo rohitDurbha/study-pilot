@@ -32,6 +32,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 BACKEND_PREFIX = "/backend"
 DEFAULT_VERCEL_PROJECT = "study-pilot"
@@ -374,7 +375,8 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
 
     Upload the note, start a study session, generate each study format for
     the first section, ask the agent a question through RAG, end the session
-    and upload the note a second time. That is eight model calls (two uploads,
+    upload the note a second time and restore it under a new id the way the
+    dashboard does after an instance loses it. That is eight model calls (two uploads,
     four formats and one chat, plus a possible fallback), paced by
     STUDY_PAUSE_SECONDS.
     """
@@ -454,11 +456,30 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
     elif {s.get("id") for s in second} & {s.get("id") for s in sections}:
         problems.append("The second upload reused the section ids of the first, so the two documents share progress")
 
+    problems += restore_check(base, doc_id, sections, request=request)
+
     for provider, (calls, tokens_in, tokens_out) in sorted(usage.items()):
         print(f"Model usage after the upload: {provider} {calls} calls, {tokens_in} input and {tokens_out} output tokens")
     if not usage:
         print("No X-Model-Usage header came back, so the model usage after the upload is unknown")
     return report(problems, f"Study check passed at {base}")
+
+
+def restore_check(base, old_id, sections, request=http_request, new_id=None) -> list[str]:
+    """Restore the note under a fresh id, the way the dashboard does when the
+    instance it reaches has lost a document. It spends no model quota."""
+    doc_id = new_id or f"doc-{uuid.uuid4()}"
+    prefix = f"{old_id}-"
+    copied = [
+        {**section, "id": doc_id + "-" + (section["id"][len(prefix):] if section["id"].startswith(prefix) else section["id"])}
+        for section in sections
+    ]
+    body = {"filename": UPLOAD_NAME, "summary": "", "knowledge_graph": None, "sections": copied}
+    status, _, reply = request(f"{base}/api/documents/{doc_id}/restore", method="POST", body=body, timeout=300)
+    print(f"POST /api/documents/{{id}}/restore answered {status} with {reply}")
+    if status != 200 or not (reply or {}).get("restored") or (reply or {}).get("sections") != len(copied):
+        return [f"POST /api/documents/{doc_id}/restore answered {status} with {str(reply)[:300]}, so a lost document cannot come back"]
+    return []
 
 
 def report(problems, success) -> int:

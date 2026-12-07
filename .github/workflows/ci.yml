@@ -136,7 +136,7 @@ jobs:
 
   # Drives the dashboard in headless Chromium through a student's whole path
   # (upload, every study tab, the next section, the assistant, a second
-  # upload, a reload) against a local copy. The backend talks to
+  # upload, a reload, a backend that lost its data) against a local copy. The backend talks to
   # fake_model_server.py instead of Groq, so no key or quota is used.
   browser-study:
     runs-on: ubuntu-latest
@@ -179,6 +179,11 @@ jobs:
         env:
           SITE_URL: http://localhost:3000
           BACKEND_URL: http://127.0.0.1:5005
+          # Empty the backend's database mid-walk, the way a fresh Vercel
+          # instance starts, to check the dashboard restores its documents.
+          LOSE_DATA_COMMAND: >-
+            cd ${{ github.workspace }}/backend && DATABASE_URL=sqlite:////tmp/studypilot-walk.db
+            python -c "import database as d; d.Base.metadata.drop_all(d.engine); d.Base.metadata.create_all(d.engine)"
         run: |
           mkdir -p /tmp/browser-study
           cp scripts/browser-study.mjs /tmp/browser-study/

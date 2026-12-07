@@ -25,12 +25,61 @@ import {
   listDocuments,
   getSections,
   updateSectionProgress,
+  restoreDocument,
 } from '@/app/services/sessionService';
+import {
+  browserStore,
+  cachedDocument,
+  missingFromServer,
+  readCache,
+  recordProgress,
+  rememberDocument,
+  toCachedDocument,
+} from '@/app/lib/document-cache';
 import {
   agentWelcome,
   agentFocusDrop,
   agentDistractionReturn,
 } from '@/app/services/agentService';
+
+/**
+ * Run a call for a document, and when it fails because this backend instance
+ * no longer has the document, store it again from the browser's copy and try
+ * once more. Until durable storage is set up each instance keeps its own data.
+ */
+async function withStoredDocument<T>(docId: string, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (err) {
+    const cached = cachedDocument(browserStore(), docId);
+    if (!cached) throw err;
+    await restoreDocument(cached);
+    return call();
+  }
+}
+
+function saveProgress(docId: string, sectionId: string, status: string, quizScore?: number) {
+  return withStoredDocument(docId, () => updateSectionProgress(docId, sectionId, status, quizScore));
+}
+
+function startSession(docId: string) {
+  return withStoredDocument(docId, () => createSession(docId));
+}
+
+/** Restore every document the browser kept that the backend no longer lists. */
+async function restoreLostDocuments(serverIds: string[]): Promise<number> {
+  let restored = 0;
+  // The backend lists documents newest first by the time they were stored,
+  // so restore the oldest first to keep the browser's order.
+  for (const doc of missingFromServer(readCache(browserStore()), serverIds).reverse()) {
+    try {
+      if ((await restoreDocument(doc)).restored) restored += 1;
+    } catch (err) {
+      console.error(`Failed to restore ${doc.filename}:`, err);
+    }
+  }
+  return restored;
+}
 
 function MiniCameraPreview() {
   const miniVideoRef = useRef<HTMLVideoElement>(null);
@@ -124,8 +173,12 @@ export default function Dashboard() {
   const loadDocument = useCallback(async (docId: string) => {
     setIsLoading(true);
     try {
-      const res = await getSections(docId);
-      const secs = res.sections || [];
+      let secs = (await getSections(docId)).sections || [];
+      const cached = cachedDocument(browserStore(), docId);
+      if (secs.length === 0 && cached) {
+        await restoreDocument(cached);
+        secs = (await getSections(docId)).sections || [];
+      }
 
       setSections(secs.map((s) => ({
         id: s.id, title: s.title, order: s.order,
@@ -146,7 +199,7 @@ export default function Dashboard() {
       } catch { /* KG is optional */ }
 
       // Create session
-      createSession(docId).then(r => setSessionId(r.id)).catch(() => {});
+      startSession(docId).then(r => setSessionId(r.id)).catch(() => {});
 
       // Get agent welcome
       const welcome = await agentWelcome(docId);
@@ -172,15 +225,25 @@ export default function Dashboard() {
     if (hasRestored.current) return;
     hasRestored.current = true;
 
-    listDocuments().then(res => {
+    (async () => {
+      let res = await listDocuments();
+      if (await restoreLostDocuments((res.documents || []).map((d) => d.id)) > 0) {
+        res = await listDocuments();
+      }
       if (res.documents?.length > 0) {
         setSources(res.documents.map((d) => ({
           id: d.id, filename: d.filename, isActive: false,
         })));
         loadDocument(res.documents[0].id);
       }
-    }).catch(() => {});
+    })().catch(() => {});
   }, [loadDocument]);
+
+  // Keep the browser's copy of the document in step with its progress, so a
+  // restore brings back where the student was.
+  useEffect(() => {
+    recordProgress(browserStore(), documentId, sections);
+  }, [documentId, sections]);
 
   // Load a specific section's content
   const loadSection = useCallback((sectionId: string, allSections?: StudySection[]) => {
@@ -200,7 +263,7 @@ export default function Dashboard() {
     // Update progress to in_progress
     const docId = documentIdRef.current;
     if (docId) {
-      updateSectionProgress(docId, sectionId, 'in_progress').catch(() => {});
+      saveProgress(docId, sectionId, 'in_progress').catch(() => {});
       setSections(prev => prev.map(s => (s.id === sectionId ? advanceSection(s, 'in_progress') : s)));
     }
   }, []);
@@ -229,6 +292,9 @@ export default function Dashboard() {
         })));
         sectionsDataRef.current = secs;
         setKnowledgeGraph(result.data.knowledge_graph ?? null);
+        rememberDocument(browserStore(), toCachedDocument(
+          docId, file.name, result.data.summary ?? '', result.data.knowledge_graph, secs,
+        ));
         setSources(prev => [
           { id: docId, filename: file.name, isActive: true },
           ...prev.map(s => ({ ...s, isActive: false })),
@@ -238,7 +304,7 @@ export default function Dashboard() {
         setShowStudio(true);
 
         // Create session
-        createSession(docId).then(r => setSessionId(r.id)).catch(() => {});
+        startSession(docId).then(r => setSessionId(r.id)).catch(() => {});
 
         // Agent welcome
         const welcome = await agentWelcome(docId);
@@ -273,7 +339,7 @@ export default function Dashboard() {
 
     // If switching away from text, mark section as read
     if (currentContentType === 'text' && type !== 'text' && documentId) {
-      updateSectionProgress(documentId, currentSectionId, 'read').catch(() => {});
+      saveProgress(documentId, currentSectionId, 'read').catch(() => {});
       setSections(prev => prev.map(s => (s.id === currentSectionId ? advanceSection(s, 'read') : s)));
     }
 
@@ -312,7 +378,7 @@ export default function Dashboard() {
     const pct = total > 0 ? score / total : 0;
     const status = pct >= 0.7 ? 'mastered' : 'tested';
 
-    updateSectionProgress(documentId, currentSectionId, status, pct).catch(() => {});
+    saveProgress(documentId, currentSectionId, status, pct).catch(() => {});
 
     // Update sidebar progress
     setSections(prev => prev.map(s => (s.id === currentSectionId ? advanceSection(s, status, pct) : s)));
@@ -343,7 +409,7 @@ export default function Dashboard() {
     if (!documentId || !currentSectionId) return;
 
     // Mark as read
-    updateSectionProgress(documentId, currentSectionId, 'read').catch(() => {});
+    saveProgress(documentId, currentSectionId, 'read').catch(() => {});
     setSections(prev => prev.map(s => (s.id === currentSectionId ? advanceSection(s, 'read') : s)));
 
     // Agent suggests next step

@@ -10,11 +10,17 @@
 // CI runs it against a local copy whose backend talks to
 // backend/fake_model_server.py, so it spends no Groq or Gemini quota.
 //
+// When LOSE_DATA_COMMAND is set, the walk runs it to empty the backend's
+// database, the way a new serverless instance starts empty, then reloads and
+// expects the dashboard to restore both notes from the copy it keeps in the
+// browser.
+//
 //   SITE_URL=http://localhost:3000 BACKEND_URL=http://127.0.0.1:5005 node scripts/browser-study.mjs
 //
 // Playwright is not a project dependency. CI installs it for this step with
 // `npm install --no-save playwright@1.63.0`.
 
+import { execSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -161,6 +167,35 @@ async function main() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Done with this section' }).waitFor({ timeout: 60000 });
     });
+    const loseData = (process.env.LOSE_DATA_COMMAND || '').trim();
+    if (loseData) {
+      await step('a backend that lost its data gets both notes back', async () => {
+        execSync(loseData, { stdio: 'inherit' });
+        const restores = [];
+        const seen = (res) => {
+          if (/\/api\/documents\/[^/]+\/restore$/.test(res.url())) restores.push(res);
+        };
+        page.on('response', seen);
+        const listed = page.waitForResponse(
+          (res) => res.url().endsWith('/api/documents') && res.request().method() === 'GET' && restores.length > 0,
+          // Each restore indexes the note for RAG, which loads the embedding
+          // model on a cold backend, so allow as long as an upload.
+          { timeout: 180000 },
+        );
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const documents = (await (await listed).json()).documents || [];
+        await page.getByRole('button', { name: 'Done with this section' }).waitFor({ timeout: 60000 });
+        page.off('response', seen);
+        const replies = await Promise.all(restores.map(async (res) => [res.status(), (await res.json()).restored]));
+        if (replies.length !== 2 || replies.some(([status, restored]) => status !== 200 || restored !== true)) {
+          throw new Error(`expected two restores, saw ${JSON.stringify(replies)}`);
+        }
+        const names = documents.map((d) => d.filename);
+        if (names.join(',') !== 'photosynthesis-again.md,photosynthesis.md') {
+          throw new Error(`the backend lists ${JSON.stringify(names)} after the restore`);
+        }
+      });
+    }
   } catch (err) {
     steps.push({ name: 'loading the dashboard', ok: false, detail: err.message.split('\n')[0] });
   }

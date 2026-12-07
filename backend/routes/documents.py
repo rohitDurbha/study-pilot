@@ -5,9 +5,11 @@ rename documents, and read or update the progress of each section.
 """
 
 import logging
+import re
 import uuid
 
 from flask import Blueprint, jsonify
+from sqlalchemy.exc import IntegrityError
 
 import agent_engine
 import database
@@ -53,6 +55,131 @@ def create_document():
     except Exception as e:
         logging.exception("Error creating document")
         return jsonify({"error": str(e)}), 500
+
+
+# A restored document can hold at most this many sections, the same order of
+# size as the largest upload the 4 MB request limit lets through.
+MAX_RESTORED_SECTIONS = 200
+DOC_ID_PATTERN = re.compile(r"^doc-[0-9a-f-]{36}$")
+
+
+def restore_problem(doc_id, data):
+    """Return why a restore payload cannot be stored, or None when it can."""
+    if not DOC_ID_PATTERN.match(doc_id):
+        return "The document id is not one this backend hands out"
+    sections = data.get("sections")
+    if not isinstance(sections, list) or not sections:
+        return "A restore needs the document's sections"
+    if len(sections) > MAX_RESTORED_SECTIONS:
+        return f"A restore can hold at most {MAX_RESTORED_SECTIONS} sections"
+    seen = set()
+    for section in sections:
+        if not isinstance(section, dict):
+            return "Every section must be an object"
+        section_id = section.get("id")
+        if not isinstance(section_id, str) or not section_id.startswith(f"{doc_id}-"):
+            return "Every section id must start with the document id"
+        if section_id in seen:
+            return f"Section {section_id} appears twice"
+        seen.add(section_id)
+        if not isinstance(section.get("title"), str) or not isinstance(section.get("content"), str):
+            return f"Section {section_id} needs a title and content"
+    graph = data.get("knowledge_graph")
+    if graph is not None and not isinstance(graph, dict):
+        return "The knowledge graph must be an object"
+    return None
+
+
+@documents_bp.route("/api/documents/<doc_id>/restore", methods=["POST"])
+def restore_document(doc_id):
+    """Store a document again from the copy the dashboard kept after upload.
+
+    Until durable storage is set up, each serverless instance keeps its own
+    SQLite file, so a document uploaded on one instance is missing on the
+    next. The dashboard keeps the upload reply in the browser and sends it
+    back here when the backend no longer knows the document. Nothing is
+    generated, so this spends no model quota. A document that is already
+    stored is left untouched.
+    """
+    data = json_body()
+    problem = restore_problem(doc_id, data)
+    if problem:
+        return jsonify({"error": problem, "reason": "invalid_restore"}), 400
+
+    db = database.SessionLocal()
+    try:
+        if db.get(Document, doc_id) is not None:
+            return jsonify({"id": doc_id, "restored": False})
+
+        graph = data.get("knowledge_graph")
+        concepts = [c.get("id") for c in (graph or {}).get("concepts", []) if isinstance(c, dict) and c.get("id")]
+        db.add(Document(
+            id=doc_id,
+            filename=str(data.get("filename") or "untitled")[:255],
+            summary=str(data.get("summary") or ""),
+            concepts=concepts,
+            knowledge_graph=graph,
+        ))
+        db.flush()
+
+        sections_data = []
+        for position, section in enumerate(data["sections"]):
+            status = section.get("status")
+            if status not in agent_engine.PROGRESS_ORDER:
+                status = "not_started"
+            quiz_score = section.get("quiz_score")
+            if not isinstance(quiz_score, (int, float)) or isinstance(quiz_score, bool) or not 0 <= quiz_score <= 1:
+                quiz_score = None
+            order = section.get("order")
+            if not isinstance(order, int) or isinstance(order, bool):
+                order = position
+            read_min = section.get("estimated_read_min")
+            if not isinstance(read_min, (int, float)) or isinstance(read_min, bool):
+                read_min = 3
+            row = {
+                "id": section["id"],
+                "title": section["title"],
+                "content": section["content"],
+                "concepts": [c for c in section.get("concepts") or [] if isinstance(c, str)],
+                "prerequisites": [p for p in section.get("prerequisites") or [] if isinstance(p, str)],
+                "order": order,
+                "estimated_read_min": read_min,
+            }
+            db.add(DocumentSection(
+                id=row["id"],
+                document_id=doc_id,
+                title=row["title"],
+                content=row["content"],
+                concepts=row["concepts"],
+                prerequisites=row["prerequisites"],
+                section_order=row["order"],
+                estimated_read_min=row["estimated_read_min"],
+            ))
+            db.flush()
+            db.add(SectionProgress(
+                document_id=doc_id,
+                section_id=row["id"],
+                status=status,
+                quiz_score=quiz_score,
+            ))
+            sections_data.append(row)
+        db.commit()
+    except IntegrityError:
+        # Another request restored or uploaded the same ids first.
+        db.rollback()
+        return jsonify({"id": doc_id, "restored": False})
+    finally:
+        db.close()
+
+    chunk_count = 0
+    try:
+        import rag_pipeline
+        chunk_count = rag_pipeline.embed_and_store(doc_id, sections_data)
+    except Exception as rag_err:
+        logging.warning(f"RAG indexing after restore failed (non-fatal): {rag_err}")
+
+    logging.info(f"Restored document {doc_id} with {len(sections_data)} sections and {chunk_count} RAG chunks")
+    return jsonify({"id": doc_id, "restored": True, "sections": len(sections_data), "chunks_indexed": chunk_count})
 
 
 @documents_bp.route("/api/documents/<doc_id>/graph", methods=["GET"])

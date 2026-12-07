@@ -2,6 +2,7 @@
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import type { DocumentListItem, KnowledgeGraph, StudySection } from '@/app/lib/api-types';
+import { restorePayload, type CachedDocument } from '@/app/lib/document-cache';
 
 export async function getSections(documentId: string): Promise<{ sections: StudySection[] }> {
   const res = await fetch(`${BACKEND_API_URL}/api/sections/${documentId}`);
@@ -22,6 +23,17 @@ export async function updateSectionProgress(documentId: string, sectionId: strin
 export async function listDocuments(): Promise<{ documents: DocumentListItem[] }> {
   const res = await fetch(`${BACKEND_API_URL}/api/documents`);
   if (!res.ok) throw new Error('Failed to list documents');
+  return res.json();
+}
+
+/** Store a document again from the browser's copy when the backend has lost it. */
+export async function restoreDocument(doc: CachedDocument): Promise<{ id: string; restored: boolean }> {
+  const res = await fetch(`${BACKEND_API_URL}/api/documents/${doc.id}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(restorePayload(doc)),
+  });
+  if (!res.ok) throw new Error('Failed to restore document');
   return res.json();
 }
 
