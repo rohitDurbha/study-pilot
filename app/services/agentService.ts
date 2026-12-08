@@ -1,6 +1,7 @@
 'use client';
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import { backendError } from '@/app/services/backend-error';
 import type { KnowledgeGraph, QuizPerformance } from '@/app/lib/api-types';
 
 export interface AgentContext {
@@ -79,7 +80,7 @@ export async function chatWithAgent(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, sessionId, context, pipeline }),
   });
-  if (!res.ok) throw new Error('Agent chat failed');
+  if (!res.ok) throw await backendError(res, 'answer that');
   return res.json();
 }
 

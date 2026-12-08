@@ -40,6 +40,10 @@ jobs:
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
       LLM_PROVIDERS: ${{ vars.LLM_PROVIDERS }}
       FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN }}
+      # Optional overrides for the free tier guard in backend/model_budget.py.
+      MODEL_CALLS_PER_MINUTE_PER_CLIENT: ${{ vars.MODEL_CALLS_PER_MINUTE_PER_CLIENT }}
+      MODEL_CALLS_PER_DAY_PER_CLIENT: ${{ vars.MODEL_CALLS_PER_DAY_PER_CLIENT }}
+      MODEL_TOKENS_PER_DAY: ${{ vars.MODEL_TOKENS_PER_DAY }}
     steps:
       - uses: actions/checkout@v4
       - name: Check for the required secrets
@@ -86,7 +90,8 @@ jobs:
           # first deploy does not need to know its URL.
           envs=()
           for name in GROQ_API_KEY GEMINI_API_KEY TURSO_DATABASE_URL TURSO_AUTH_TOKEN \
-              GROQ_MODEL GEMINI_MODEL LLM_PROVIDERS FRONTEND_ORIGIN; do
+              GROQ_MODEL GEMINI_MODEL LLM_PROVIDERS FRONTEND_ORIGIN \
+              MODEL_CALLS_PER_MINUTE_PER_CLIENT MODEL_CALLS_PER_DAY_PER_CLIENT MODEL_TOKENS_PER_DAY; do
             if [ -n "${!name}" ]; then envs+=(--env "$name=${!name}"); fi
           done
           for attempt in 1 2 3; do

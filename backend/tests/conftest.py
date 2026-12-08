@@ -29,3 +29,16 @@ def fresh_engine():
         )
     database.Base.metadata.create_all(engine)
     return engine
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_model_budget():
+    """Give every test its own model budget, so calls in one test never count against another."""
+    import model_budget
+
+    model_budget.reset_budget(model_budget.ModelBudget(model_budget.BudgetLimits()))
+    yield
+    model_budget.reset_budget(None)

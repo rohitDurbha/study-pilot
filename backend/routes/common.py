@@ -44,8 +44,13 @@ def error_reply(exc: Exception, status: int = 500):
     When no language model could answer, because no key is set or every
     provider failed or hit its rate limit, the reply is a 503 that says so.
     That is a temporary state the student can retry, not a bug in the request.
+    A call refused by the visitor and daily limits in model_budget.py answers
+    429 with "reason": "rate_limited" and a Retry-After header.
     Anything else keeps the given status.
     """
+    if isinstance(exc, llm.RateLimited):
+        reply = jsonify({"error": str(exc), "reason": "rate_limited", "limit": exc.reason})
+        return reply, 429, {"Retry-After": str(exc.retry_after)}
     if isinstance(exc, llm.LLMError):
         return jsonify({"error": str(exc), "reason": "model_unavailable"}), 503
     return jsonify({"error": str(exc)}), status

@@ -3,8 +3,7 @@
  */
 'use client';
 
-/** Most characters of a server error shown to the student. */
-const MAX_DETAIL_LENGTH = 240;
+import { trimDetail } from './backend-error';
 
 /** An upload the backend refused or could not finish, with a message fit to show. */
 export class UploadError extends Error {
@@ -17,16 +16,12 @@ export class UploadError extends Error {
   }
 }
 
-function trimDetail(detail: string): string {
-  const text = detail.trim();
-  return text.length > MAX_DETAIL_LENGTH ? `${text.slice(0, MAX_DETAIL_LENGTH - 3)}...` : text;
-}
-
 /**
  * Turn a failed upload response into a message the student can act on.
  *
  * The backend answers a wrong file type with 415, an oversized file with 413
- * and a missing or rate limited language model with 503, each with a JSON
+ * a visitor over the free model allowance with 429 and a missing or rate
+ * limited language model with 503, each with a JSON
  * `error`. Anything else falls back to the HTTP status.
  */
 export function uploadErrorMessage(status: number, body: unknown): string {
@@ -41,6 +36,8 @@ export function uploadErrorMessage(status: number, body: unknown): string {
       return detail || 'That file is larger than the upload limit. Try a smaller file.';
     case 415:
       return detail || 'Only PDF, plain text and Markdown files can be uploaded.';
+    case 429:
+      return detail || 'Too many requests to the study model. Please wait a minute and try again.';
     case 503:
       return (
         'The study model could not process this file right now. Please try again in a minute.' +

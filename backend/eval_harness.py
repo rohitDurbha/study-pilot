@@ -87,6 +87,8 @@ Return a JSON array only, no other text:
 
             log.info(f"Generated {len(pairs)} test cases for section '{section.title}'")
 
+        except llm.RateLimited:
+            raise  # a refused call is not a wrong answer, so stop the run
         except Exception as e:
             log.warning(f"Failed to generate test cases for section '{section.title}': {e}")
 
@@ -127,6 +129,8 @@ Return JSON only, no explanation:
         raw = re.sub(r"^```(?:json)?\s*\n?", "", raw, flags=re.MULTILINE)
         raw = re.sub(r"\n?```\s*$", "", raw, flags=re.MULTILINE)
         return json.loads(raw.strip())
+    except llm.RateLimited:
+        raise  # a refused call is not a wrong answer, so stop the run
     except Exception as e:
         log.warning(f"Judge scoring failed: {e}")
         return {"accuracy": 0.0, "groundedness": 0.0, "relevance": 0.0}
@@ -222,6 +226,8 @@ def run_evaluation(document_id: str) -> dict:
                 document_title=doc.filename,
                 summary_text=doc.summary or "",
             )
+        except llm.RateLimited:
+            raise  # a refused call is not a wrong answer, so stop the run
         except Exception as e:
             response_fc = f"[Error: {e}]"
         latency_fc = int((time.time() - start) * 1000)
@@ -238,6 +244,8 @@ def run_evaluation(document_id: str) -> dict:
             response_rag = result_rag["response"]
             rag_sources = result_rag["sources"]
             rag_usage = result_rag.get("usage", {})
+        except llm.RateLimited:
+            raise  # a refused call is not a wrong answer, so stop the run
         except Exception as e:
             response_rag = f"[Error: {e}]"
             rag_sources = []

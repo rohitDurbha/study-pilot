@@ -10,6 +10,7 @@ from flask import Blueprint, jsonify
 
 import database
 from database import DocumentSection, EvalTestCase
+from routes.common import error_reply
 
 evaluation_bp = Blueprint("evaluation", __name__)
 
@@ -24,7 +25,7 @@ def eval_generate_tests(document_id):
         return jsonify({"count": len(cases), "test_cases": cases})
     except Exception as e:
         logging.exception("Error generating test cases")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @evaluation_bp.route("/api/eval/run/<document_id>", methods=["POST"])
@@ -42,7 +43,7 @@ def eval_run(document_id):
         return jsonify(eval_harness.run_evaluation(document_id))
     except Exception as e:
         logging.exception("Error running evaluation")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)
 
 
 @evaluation_bp.route("/api/eval/runs/<document_id>", methods=["GET"])
@@ -85,4 +86,4 @@ def rag_reindex(document_id):
         return jsonify({"chunks_indexed": chunk_count, "sections": len(sections_data)})
     except Exception as e:
         logging.exception("Error re-indexing")
-        return jsonify({"error": str(e)}), 500
+        return error_reply(e)

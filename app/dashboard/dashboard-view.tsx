@@ -11,6 +11,7 @@ import AgentCard from '@/app/ui/agent/agent-card';
 import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
+import { BackendError } from '@/app/services/backend-error';
 import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import type { ContentData, KnowledgeGraph, StudySection, UploadReply } from '@/app/lib/api-types';
@@ -367,6 +368,11 @@ export default function Dashboard() {
       }
     } catch (err) {
       console.error('Content generation failed:', err);
+      // Without this the tab kept the spinner's empty state and gave no reason.
+      setAgentMessage({
+        message: err instanceof BackendError ? err.message : 'Could not reach the StudyPilot server. Please try again in a minute.',
+        buttons: [],
+      });
     } finally {
       setIsLoading(false);
     }

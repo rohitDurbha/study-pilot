@@ -1,6 +1,7 @@
 'use client';
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
+import { backendError } from '@/app/services/backend-error';
 import type { FlipCardSet, MindmapData, MiniGameData, QuizData } from '@/app/lib/api-types';
 
 /** Reply of the generation routes, which tag the data with the tab it belongs to. */
@@ -19,7 +20,7 @@ export async function generateFlashcards(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, document_id: documentId, section_id: sectionId }),
   });
-  if (!res.ok) throw new Error('Failed to generate flashcards');
+  if (!res.ok) throw await backendError(res, 'make flashcards');
   return res.json();
 }
 
@@ -33,7 +34,7 @@ export async function generateQuiz(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, document_id: documentId, section_id: sectionId }),
   });
-  if (!res.ok) throw new Error('Failed to generate quiz');
+  if (!res.ok) throw await backendError(res, 'make a quiz');
   return res.json();
 }
 
@@ -47,7 +48,7 @@ export async function generateMindmap(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, document_id: documentId, section_id: sectionId }),
   });
-  if (!res.ok) throw new Error('Failed to generate mindmap');
+  if (!res.ok) throw await backendError(res, 'make a mind map');
   return res.json();
 }
 
@@ -61,6 +62,6 @@ export async function generateMiniGame(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, document_id: documentId, section_id: sectionId }),
   });
-  if (!res.ok) throw new Error('Failed to generate mini game');
+  if (!res.ok) throw await backendError(res, 'make a mini game');
   return res.json();
 }

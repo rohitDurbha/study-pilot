@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Send, Bot, User, BookOpen, Zap, FileText, GripVertical } from 'lucide-react';
 import { chatWithAgent, getChatHistory, AgentContext, ChatSource } from '@/app/services/agentService';
+import { BackendError } from '@/app/services/backend-error';
 import ReactMarkdown from 'react-markdown';
 
 interface Message {
@@ -244,8 +245,9 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
         sources: result.sources,
         pipeline: pipeline,
       }]);
-    } catch {
-      setMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, I had trouble responding. Try again.' }]);
+    } catch (err) {
+      const content = err instanceof BackendError ? err.message : 'Sorry, I had trouble responding. Try again.';
+      setMessages(prev => [...prev, { role: 'assistant', content }]);
     } finally {
       setIsLoading(false);
     }

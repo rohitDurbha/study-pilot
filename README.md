@@ -64,6 +64,10 @@ Both keys are on free tiers. Groq's rate limits page lists 30 requests and 8K to
 
 After setting a key, run `python3 smoke_llm.py` inside `backend/` to send one short prompt to each provider separately. It prints the model, the response time and the token counts for each one, marks a provider without a key as skipped, and exits with a nonzero code if any provider that has a key fails. Use `--provider gemini` to check a single provider and `--json-mode` to confirm that JSON replies parse. A provider that answers HTTP 503 because the model is overloaded is retried twice and then listed as busy, which does not fail the run, since the key and model name were accepted. The LLM smoke test workflow runs the script every day with the repository secrets and on every push that changes `llm.py`. Each run sends real requests, so it uses a small slice of your free quota.
 
+### Keeping visitors inside the free tiers
+
+The live site is public, and every generated flashcard set, quiz, mind map, game, chat reply and upload is paid for out of the free Groq and Gemini allowances. `backend/model_budget.py` checks three limits before each model call. One visitor may make 12 model calls a minute (`MODEL_CALLS_PER_MINUTE_PER_CLIENT`) and 150 a day (`MODEL_CALLS_PER_DAY_PER_CLIENT`), and all visitors together may spend 120,000 input and output tokens a day (`MODEL_TOKENS_PER_DAY`), which leaves room under Groq's 200K tokens a day. Content served from the cache costs nothing and is not counted. A refused call answers HTTP 429 with `"reason": "rate_limited"`, a `limit` of `client_minute`, `client_day` or `daily_tokens` and a `Retry-After` header, and the dashboard shows the explanation in the agent card or the assistant chat. The counts live in memory, so each Vercel function instance keeps its own, and visitors are told apart by the address Vercel sends in `X-Real-IP`, which is trusted only when the `VERCEL` variable is set. Set any limit to 0 to turn it off, or set the repository variables of the same names to change them on the next deploy.
+
 ### Starting the API
 
 The API listens on http://127.0.0.1:5005, which matches `BACKEND_API_URL` in `app/lib/constants.ts`. The first document you index downloads the all-MiniLM-L6-v2 embedding model (about 80 MB), so that upload takes noticeably longer than the ones after it.
@@ -190,6 +194,7 @@ backend/
   prefix.py               serves the app under /backend on Vercel
   live_check.py           loads the live site and calls its API without a model
   llm.py                  Groq and Gemini provider module with fallback
+  model_budget.py         per visitor and daily limits on model calls
   smoke_llm.py            live check that each provider answers
   check_imports.py        imports every module to catch missing packages
   database.py             SQLAlchemy models stored in SQLite

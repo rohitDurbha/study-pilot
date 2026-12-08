@@ -19,6 +19,10 @@ Every setting lives in LLMConfig and is read from environment variables.
     LLM_TIMEOUT_SECONDS     per request timeout, default 60
     LLM_PDF_TEXT_LIMIT      most characters of PDF text sent to Groq, default 60000
 
+Before any provider is asked, model_budget.py checks the per visitor and daily
+limits that keep the public site inside the free tiers, and a refused call
+raises RateLimited.
+
 Groq cannot read PDF files, so for a PDF prompt the text is extracted first.
 When the text is empty (a scanned PDF) or longer than LLM_PDF_TEXT_LIMIT,
 Groq is skipped and Gemini, which reads PDFs natively, takes the request.
@@ -34,6 +38,8 @@ from dataclasses import dataclass, field
 from typing import Mapping, Sequence
 
 import requests
+
+import model_budget
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +58,19 @@ KNOWN_PROVIDERS = {"groq", "gemini"}
 
 class LLMError(RuntimeError):
     """Raised when no configured provider could answer a request."""
+
+
+class RateLimited(LLMError):
+    """The call was refused by model_budget.py before any provider was asked.
+
+    reason is "client_minute", "client_day" or "daily_tokens" and retry_after
+    is in seconds, so a route can answer 429 with a Retry-After header.
+    """
+
+    def __init__(self, message: str, reason: str, retry_after: int):
+        super().__init__(message)
+        self.reason = reason
+        self.retry_after = retry_after
 
 
 class ProviderSkipped(Exception):
@@ -317,6 +336,13 @@ def generate(
             "No language model provider is configured. Set GROQ_API_KEY or GEMINI_API_KEY."
         )
 
+    budget = model_budget.get_budget()
+    try:
+        budget.check(model_budget.current_client())
+    except model_budget.BudgetExceeded as exc:
+        logger.warning("Model call refused, %s (%s)", exc, exc.reason)
+        raise RateLimited(str(exc), exc.reason, exc.retry_after) from exc
+
     http = session or requests.Session()
     failures = []
     try:
@@ -326,6 +352,7 @@ def generate(
                     config, http, system, history, max_tokens, pdf_bytes, json_mode
                 )
                 record_usage(response)
+                budget.spend(response.input_tokens + response.output_tokens)
                 return response
             except ProviderSkipped as exc:
                 logger.info("Skipping %s because %s", provider, exc)
