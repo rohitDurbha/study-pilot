@@ -68,6 +68,11 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Run backend tests
         working-directory: backend
+        # The tests build their own throwaway databases. Blanking the Turso
+        # settings keeps the live database out of reach of a test run.
+        env:
+          TURSO_DATABASE_URL: ""
+          TURSO_AUTH_TOKEN: ""
         run: python -m pytest -q
 
       - uses: actions/setup-node@v4
