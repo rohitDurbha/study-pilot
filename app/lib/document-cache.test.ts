@@ -4,6 +4,7 @@ import {
   MAX_CACHE_CHARS,
   MAX_DOCUMENTS,
   cachedDocument,
+  forgetDocument,
   missingFromServer,
   readCache,
   recordProgress,
@@ -90,6 +91,18 @@ describe('document cache', () => {
     recordProgress(store, 'doc-missing', [{ id: 'x', status: 'read' }]);
     recordProgress(store, null, [{ id: 'x', status: 'read' }]);
     expect(readCache(store)).toHaveLength(1);
+  });
+
+  it('forgets a deleted document so it is never restored', () => {
+    const store = memoryStore();
+    rememberDocument(store, doc('doc-a'));
+    rememberDocument(store, doc('doc-b'));
+
+    forgetDocument(store, 'doc-a');
+    forgetDocument(store, 'doc-missing');
+
+    expect(readCache(store).map((d) => d.id)).toEqual(['doc-b']);
+    expect(missingFromServer(readCache(store), [])).toHaveLength(1);
   });
 
   it('lists cached documents the backend has lost', () => {

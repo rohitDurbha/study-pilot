@@ -138,6 +138,13 @@ export function rememberDocument(store: KeyValueStore | null, doc: CachedDocumen
   return writeCache(store, [doc, ...others]) || cachedDocument(store, doc.id) !== null;
 }
 
+/** Drop a deleted document, so the dashboard never restores it on a later visit. */
+export function forgetDocument(store: KeyValueStore | null, docId: string): void {
+  const docs = readCache(store);
+  const kept = docs.filter((d) => d.id !== docId);
+  if (kept.length !== docs.length) writeCache(store, kept);
+}
+
 /** Copy the sidebar's section progress into the cached document. */
 export function recordProgress(
   store: KeyValueStore | null,

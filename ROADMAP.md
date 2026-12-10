@@ -89,6 +89,11 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [x] d. Let the matching game work by tapping as well as dragging, so it works on phones and tablets.
   - [x] e. Make the dashboard usable on a phone, with the path in a drawer and the assistant in the corner.
 
+- [x] 14. Stop the live checks from filling the public document list. With Turso the checks' notes stayed, three per deploy and more each day, and every visitor saw them.
+  - [x] a. Add `DELETE /api/documents/<id>`, which removes a document with its sections, progress, sessions, chat history, cached content, evaluation rows and RAG vectors, children first because libsql checks foreign keys.
+  - [x] b. End the upload and study checks by deleting every copy of `live-check-note.md`, which also clears the ones earlier runs left behind.
+  - [x] c. Let students delete a material from the sidebar, with a confirm step, and drop the browser's copy so the dashboard never restores it.
+
 ## Needs Rohit
 
 - Create free Groq and Gemini API keys and add them as GROQ_API_KEY and GEMINI_API_KEY in backend/.env. Every backend module now goes through backend/llm.py, which tries Groq first and falls back to Gemini, so no feature that generates content will work until at least one key is set. Afterwards run `python3 smoke_llm.py` inside backend/ to confirm that both keys and the default model names work.

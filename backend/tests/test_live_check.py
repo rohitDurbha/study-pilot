@@ -195,6 +195,24 @@ def test_site_check_without_a_project_on_vercel_says_so(capsys):
     assert "answered 404" in capsys.readouterr().out
 
 
+# What GET /api/documents answers in the fakes: two copies of the check's note,
+# one left by an earlier run, and a student's own document that must stay.
+LISTED = {"documents": [
+    {"id": "doc-old", "filename": "live-check-note.md"},
+    {"id": "doc-1", "filename": "live-check-note.md"},
+    {"id": "doc-student", "filename": "biology.pdf"},
+]}
+
+
+def answer_clean_up(path, method):
+    """Answer the clean-up calls, or None for any other path."""
+    if path == "/api/documents" and method == "GET":
+        return 200, {}, LISTED
+    if path.startswith("/api/documents/") and method == "DELETE":
+        return 200, {}, {"deleted": True}
+    return None
+
+
 def upload_backend(upload_status=200, sections_status=200, reindex=None):
     reindex = {"chunks_indexed": 2, "sections": 1} if reindex is None else reindex
     posted = []
@@ -210,7 +228,13 @@ def upload_backend(upload_status=200, sections_status=200, reindex=None):
             return sections_status, {}, {"sections": []}
         if url.endswith("/api/rag/reindex/doc-1") and method == "POST":
             return (200 if reindex.get("chunks_indexed") else 500), {}, reindex
+        cleaned = answer_clean_up(url.split("/backend", 1)[-1], method)
+        if cleaned:
+            request.calls.append((method, url))
+            return cleaned
         return 404, {}, None
+
+    request.calls = []
 
     post_file.posted = posted
     return request, post_file
@@ -224,6 +248,9 @@ def test_upload_check_stores_a_note_reads_it_back_and_indexes_it(capsys):
     url, name, data = post_file.posted[0]
     assert url == "https://site.vercel.app/backend/upload"
     assert name.endswith(".md") and len(data) < 1000
+    # Every copy of the note is deleted afterwards, and nothing else.
+    deleted = [url.rsplit("/", 1)[1] for method, url in request.calls if method == "DELETE"]
+    assert deleted == ["doc-old", "doc-1"]
     assert "Upload check passed" in capsys.readouterr().out
 
 
@@ -287,6 +314,9 @@ def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, 
             return 200, {}, {"session_id": "session-1"}
         if path.startswith("/api/documents/") and path.endswith("/restore"):
             return restore if restore is not None else (200, {}, {"restored": True, "sections": len(body["sections"])})
+        cleaned = answer_clean_up(path, method)
+        if cleaned:
+            return cleaned
         return 404, {}, None
 
     request.calls = calls
@@ -300,7 +330,11 @@ def test_study_check_walks_every_format_and_the_agent(capsys):
     env = {"SITE_URL": "https://site.vercel.app", "STUDY_PAUSE_SECONDS": "3"}
 
     assert live_check.study(env, request=request, post_file=post_file, sleep=pauses.append) == 0
-    paths = [url.split("/backend", 1)[1] for _, url, _ in request.calls]
+    paths = [url.split("/backend", 1)[1] for method, url, _ in request.calls]
+    # The check ends by listing documents and deleting every copy of its note.
+    assert paths[-3:] == ["/api/documents", "/api/documents/doc-old", "/api/documents/doc-1"]
+    assert [m for m, _, _ in request.calls][-2:] == ["DELETE", "DELETE"]
+    paths = paths[:-3]
     assert paths[-7:-1] == [
         "/generate-flashcards", "/generate-quiz", "/generate-mindmap", "/generate-mini-game",
         "/api/agent/chat", "/api/sessions/session-1/end",

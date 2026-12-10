@@ -30,10 +30,12 @@ import {
   getSections,
   updateSectionProgress,
   restoreDocument,
+  deleteDocument,
 } from '@/app/services/sessionService';
 import {
   browserStore,
   cachedDocument,
+  forgetDocument,
   missingFromServer,
   readCache,
   recordProgress,
@@ -532,6 +534,37 @@ export default function Dashboard() {
     setSources(prev => prev.map(s => s.id === id ? { ...s, filename: newName } : s));
   }, []);
 
+  // Delete a material. The browser copy goes too, or the next visit would restore it.
+  const handleSourceDelete = useCallback(async (id: string) => {
+    try {
+      await deleteDocument(id);
+    } catch (err) {
+      console.error('Delete failed:', err);
+      setAgentMessage({ message: 'That material could not be deleted just now. Please try again in a moment.', buttons: [] });
+      return;
+    }
+    forgetDocument(browserStore(), id);
+    const remaining = sources.filter((s) => s.id !== id);
+    setSources(remaining);
+    if (id !== documentIdRef.current) return;
+
+    setAgentMessage(null);
+    if (remaining.length > 0) {
+      loadDocument(remaining[0].id);
+      return;
+    }
+    setDocumentId(null);
+    setSections([]);
+    sectionsDataRef.current = [];
+    summaryTextRef.current = '';
+    setCurrentSectionId(null);
+    setCurrentSectionTitle('');
+    setCurrentData(null);
+    setKnowledgeGraph(null);
+    setContentLoaded(false);
+    setSessionId(null);
+  }, [sources, loadDocument, setDocumentId]);
+
   // Absence
   const handleAbsenceStart = useCallback(() => setIsAbsent(true), []);
   const handleAbsenceEnd = useCallback(() => {
@@ -595,6 +628,7 @@ export default function Dashboard() {
           sources={sources}
           onSourceClick={(id) => { closeRail(); loadDocument(id); }}
           onSourceRenamed={handleSourceRenamed}
+          onSourceDelete={handleSourceDelete}
           sections={sections}
           currentSectionId={currentSectionId}
           onSectionClick={(id) => { closeRail(); handleSectionClick(id); }}

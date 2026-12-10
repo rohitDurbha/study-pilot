@@ -296,6 +296,7 @@ def upload(environ=None, request=http_request, post_file=multipart_upload, clock
         return 2
     base = site_url + BACKEND_PREFIX
     problems, _, _ = upload_note(base, request=request, post_file=post_file, clock=clock)
+    problems += clean_up(base, request=request)
     return report(problems, f"Upload check passed at {base}")
 
 
@@ -393,7 +394,7 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
 
     problems, doc_id, sections = upload_note(base, request=request, post_file=post_file, clock=clock)
     if not doc_id:
-        return report(problems, "")
+        return report(problems + clean_up(base, request=request), "")
     section = sections[0]
 
     status, _, started = request(f"{base}/api/sessions", method="POST", body={"document_id": doc_id})
@@ -457,6 +458,7 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
         problems.append("The second upload reused the section ids of the first, so the two documents share progress")
 
     problems += restore_check(base, doc_id, sections, request=request)
+    problems += clean_up(base, request=request)
 
     for provider, (calls, tokens_in, tokens_out) in sorted(usage.items()):
         print(f"Model usage after the upload: {provider} {calls} calls, {tokens_in} input and {tokens_out} output tokens")
@@ -480,6 +482,25 @@ def restore_check(base, old_id, sections, request=http_request, new_id=None) -> 
     if status != 200 or not (reply or {}).get("restored") or (reply or {}).get("sections") != len(copied):
         return [f"POST /api/documents/{doc_id}/restore answered {status} with {str(reply)[:300]}, so a lost document cannot come back"]
     return []
+
+
+def clean_up(base, request=http_request) -> list[str]:
+    """Delete every copy of the check's note, including any left by earlier runs.
+
+    With durable storage the notes would otherwise pile up in the document
+    list that every visitor to the public site sees.
+    """
+    status, _, listed = request(f"{base}/api/documents")
+    if status != 200:
+        return [f"GET /api/documents answered {status}, so the check's notes could not be cleaned up"]
+    notes = [d["id"] for d in (listed or {}).get("documents") or [] if d.get("filename") == UPLOAD_NAME and d.get("id")]
+    problems = []
+    for doc_id in notes:
+        status, _, reply = request(f"{base}/api/documents/{doc_id}", method="DELETE")
+        if status not in (200, 404):
+            problems.append(f"DELETE /api/documents/{doc_id} answered {status} with {str(reply)[:200]}")
+    print(f"Deleted {len(notes) - len(problems)} of {len(notes)} copies of {UPLOAD_NAME}")
+    return problems
 
 
 def report(problems, success) -> int:

@@ -37,6 +37,12 @@ export async function restoreDocument(doc: CachedDocument): Promise<{ id: string
   return res.json();
 }
 
+/** Delete a document and everything stored for it. A document that is already gone counts as deleted. */
+export async function deleteDocument(docId: string): Promise<void> {
+  const res = await fetch(`${BACKEND_API_URL}/api/documents/${docId}`, { method: 'DELETE' });
+  if (!res.ok && res.status !== 404) throw new Error('Failed to delete document');
+}
+
 export async function getLatestDocument() {
   const res = await fetch(`${BACKEND_API_URL}/api/documents/latest`);
   if (!res.ok) throw new Error('Failed to get latest document');

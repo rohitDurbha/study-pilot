@@ -241,6 +241,53 @@ def rename_document(doc_id):
         return jsonify({"error": str(e)}), 500
 
 
+@documents_bp.route("/api/documents/<doc_id>", methods=["DELETE"])
+def delete_document(doc_id):
+    """Delete a document and everything stored for it.
+
+    Rows are removed children first, because libsql (Turso) checks foreign
+    keys and refuses to drop a parent that still has rows pointing at it.
+    """
+    db = database.SessionLocal()
+    try:
+        if not db.query(Document).filter(Document.id == doc_id).first():
+            return jsonify({"error": "Document not found"}), 404
+
+        session_ids = [s.id for s in db.query(database.StudySession.id).filter(database.StudySession.document_id == doc_id)]
+        if session_ids:
+            for model in (
+                database.FocusEvent,
+                database.QuizAttempt,
+                database.ContentTransition,
+                database.DistractionEvent,
+                database.ChatMessage,
+            ):
+                db.query(model).filter(model.session_id.in_(session_ids)).delete(synchronize_session=False)
+            db.query(database.StudySession).filter(database.StudySession.id.in_(session_ids)).delete(synchronize_session=False)
+
+        run_ids = [r.id for r in db.query(database.EvalRun.id).filter(database.EvalRun.document_id == doc_id)]
+        case_ids = [c.id for c in db.query(database.EvalTestCase.id).filter(database.EvalTestCase.document_id == doc_id)]
+        if run_ids or case_ids:
+            db.query(database.EvalResult).filter(
+                database.EvalResult.run_id.in_(run_ids) | database.EvalResult.test_case_id.in_(case_ids)
+            ).delete(synchronize_session=False)
+        db.query(database.EvalRun).filter(database.EvalRun.document_id == doc_id).delete(synchronize_session=False)
+        db.query(database.EvalTestCase).filter(database.EvalTestCase.document_id == doc_id).delete(synchronize_session=False)
+
+        for model in (database.GeneratedContent, SectionProgress, database.ChunkEmbedding):
+            db.query(model).filter(model.document_id == doc_id).delete(synchronize_session=False)
+        db.query(DocumentSection).filter(DocumentSection.document_id == doc_id).delete(synchronize_session=False)
+        db.query(Document).filter(Document.id == doc_id).delete(synchronize_session=False)
+        db.commit()
+        return jsonify({"deleted": True, "id": doc_id})
+    except Exception as e:
+        db.rollback()
+        logging.exception("Deleting %s failed", doc_id)
+        return jsonify({"error": str(e)}), 500
+    finally:
+        db.close()
+
+
 @documents_bp.route("/api/documents/latest", methods=["GET"])
 def get_latest_document():
     """Get the most recent document with its summary."""

@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Sun, Moon, Pencil, Check, X, Plus } from 'lucide-react';
+import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import SectionProgressList, { SectionInfo } from './section-progress';
@@ -20,6 +20,7 @@ interface SidebarProps {
   sources?: SavedSource[];
   onSourceClick?: (id: string) => void;
   onSourceRenamed?: (id: string, newName: string) => void;
+  onSourceDelete?: (id: string) => void;
   sections?: SectionInfo[];
   currentSectionId?: string | null;
   onSectionClick?: (sectionId: string) => void;
@@ -83,6 +84,7 @@ export default function Sidebar({
   sources = [],
   onSourceClick,
   onSourceRenamed,
+  onSourceDelete,
   sections = [],
   currentSectionId,
   onSectionClick,
@@ -90,6 +92,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const startRename = (source: SavedSource) => {
     setEditingId(source.id);
@@ -156,9 +159,25 @@ export default function Sidebar({
                       <X className="h-4 w-4" />
                     </button>
                   </div>
+                ) : confirmId === source.id ? (
+                  <div className="flex items-center gap-2 rounded-xl bg-coral-soft px-2.5 py-2 text-sm text-ink">
+                    <span className="min-w-0 flex-1 truncate">Delete {source.filename.replace(/\.[^.]+$/, '')}?</span>
+                    <button
+                      onClick={() => {
+                        setConfirmId(null);
+                        onSourceDelete?.(source.id);
+                      }}
+                      className="rounded-full bg-coral px-3 py-1 text-xs text-on-sky"
+                    >
+                      Delete
+                    </button>
+                    <button onClick={() => setConfirmId(null)} className="rounded-full px-2 py-1 text-xs text-ink-soft hover:text-ink">
+                      Keep
+                    </button>
+                  </div>
                 ) : (
                   <div
-                    className={`relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${
+                    className={`relative flex items-center gap-1 rounded-xl px-2.5 py-2 text-sm transition-colors ${
                       source.isActive ? 'text-ink' : 'text-ink-soft hover:bg-raised/70 hover:text-ink'
                     }`}
                   >
@@ -167,7 +186,7 @@ export default function Sidebar({
                     )}
                     <button
                       onClick={() => onSourceClick?.(source.id)}
-                      className="relative flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                      className="relative mr-1 flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
                       <FileText className={`h-4 w-4 flex-shrink-0 ${source.isActive ? 'text-sky' : 'text-ink-faint'}`} />
                       <span className="truncate">{source.filename.replace(/\.[^.]+$/, '')}</span>
@@ -179,6 +198,15 @@ export default function Sidebar({
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
+                    {onSourceDelete && (
+                      <button
+                        onClick={() => setConfirmId(source.id)}
+                        aria-label={`Delete ${source.filename}`}
+                        className="relative flex-shrink-0 rounded-md p-1 text-ink-faint opacity-0 transition-opacity hover:text-coral focus-visible:opacity-100 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 )}
               </li>
