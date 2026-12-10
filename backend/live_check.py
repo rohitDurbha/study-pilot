@@ -38,7 +38,7 @@ BACKEND_PREFIX = "/backend"
 DEFAULT_VERCEL_PROJECT = "study-pilot"
 
 # Paths the check loads on the site, with text each page must contain.
-SITE_PAGES = (("/", "StudyBuddy"), ("/dashboard", ""))
+SITE_PAGES = (("/", "StudyPilot"), ("/dashboard", ""))
 
 
 def http_request(url, method="GET", headers=None, timeout=60, body=None):

@@ -26,7 +26,7 @@ HEALTHY = {"status": "ok", "llm_providers": ["groq"], "storage": "container"}
 
 
 def healthy_pages(url, timeout=30):
-    return 200, "<title>StudyBuddy</title>"
+    return 200, "<title>StudyPilot</title>"
 
 
 def test_api_check_passes_on_a_healthy_backend(capsys):
@@ -130,7 +130,7 @@ def test_http_request_sends_a_json_body(monkeypatch):
 
 def test_site_check_reports_a_broken_page(capsys):
     def broken_dashboard(url, timeout=30):
-        return (500, "") if url.endswith("/dashboard") else (200, "StudyBuddy")
+        return (500, "") if url.endswith("/dashboard") else (200, "StudyPilot")
 
     env = {"SITE_URL": "https://site.vercel.app"}
     request = fake_backend(HEALTHY, prefix="/backend")
