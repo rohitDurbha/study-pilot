@@ -225,3 +225,17 @@
 .react-flow__handle {
   opacity: 0;
 }
+
+/* Formulas. Slightly larger than KaTeX's default so fractions stay readable,
+   and wide display equations scroll on their own instead of the whole page. */
+.katex {
+  font-size: 1.15em;
+}
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35em 0;
+}
+.katex .mfrac {
+  font-size: 1.08em;
+}

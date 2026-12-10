@@ -10,6 +10,7 @@ import ReactFlow, {
   useNodesState,
   useEdgesState,
 } from 'reactflow';
+import MathText from '../../math-text';
 import dagre from 'dagre';
 import 'reactflow/dist/style.css';
 import type { MindmapData, MindmapNode } from '@/app/lib/api-types';
@@ -55,8 +56,18 @@ function flattenTree(
 
   if (allChildrenAreLeaves && children.length >= 2) {
     // Collapse: show parent title + children as bullet list in one box
-    const bulletList = children.map(c => c.title).join('\n• ');
-    const label = `${node.title}\n\n• ${bulletList}`;
+    const label = (
+      <>
+        <MathText>{node.title}</MathText>
+        {'\n'}
+        {children.map((c, i) => (
+          <React.Fragment key={i}>
+            {'\n• '}
+            <MathText>{c.title}</MathText>
+          </React.Fragment>
+        ))}
+      </>
+    );
 
     nodes.push({
       id,
@@ -83,7 +94,7 @@ function flattenTree(
     const isRoot = depth === 0;
     nodes.push({
       id,
-      data: { label: node.title },
+      data: { label: <MathText>{node.title}</MathText> },
       position: { x: 0, y: 0 },
       style: {
         background: color.bg,

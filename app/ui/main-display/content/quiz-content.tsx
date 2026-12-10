@@ -6,6 +6,7 @@ import { Check, X, RotateCcw, ArrowRight } from 'lucide-react';
 import type { QuizData, QuizQuestion } from '@/app/lib/api-types';
 import { Confetti, CountUp } from '../../celebrate';
 import { bouncy, ease, softSpring } from '../../motion';
+import MathText from '../../math-text';
 
 export type { QuizQuestion };
 
@@ -133,17 +134,17 @@ export default function QuizContent({ data, onQuizComplete }: QuizContentProps) 
                 className={`rounded-2xl border p-4 ${right ? 'border-mint/40 bg-mint-soft' : 'border-coral/40 bg-coral-soft'}`}
               >
                 <p className="text-ink">
-                  {i + 1}. {q.question}
+                  {i + 1}. <MathText>{q.question}</MathText>
                 </p>
                 <p className="mt-2 text-sm text-ink-soft">
-                  Your answer: <span className="text-ink">{selected[i] >= 0 ? q.options[selected[i]] : 'Not answered'}</span>
+                  Your answer: <span className="text-ink">{selected[i] >= 0 ? <MathText>{q.options[selected[i]]}</MathText> : 'Not answered'}</span>
                 </p>
                 {!right && (
                   <p className="text-sm text-ink-soft">
-                    Correct answer: <span className="text-ink">{q.options[q.correctOptionIndex]}</span>
+                    Correct answer: <span className="text-ink"><MathText>{q.options[q.correctOptionIndex]}</MathText></span>
                   </p>
                 )}
-                {q.explanation && <p className="mt-2 text-sm text-ink-soft">{q.explanation}</p>}
+                {q.explanation && <p className="mt-2 text-sm text-ink-soft"><MathText>{q.explanation}</MathText></p>}
               </motion.li>
             );
           })}
@@ -192,7 +193,9 @@ export default function QuizContent({ data, onQuizComplete }: QuizContentProps) 
           exit={{ opacity: 0, x: -24 }}
           transition={{ duration: 0.26, ease }}
         >
-          <h2 className="mt-6 text-[1.55rem] leading-snug text-ink">{question.question}</h2>
+          <h2 className="mt-6 text-[1.55rem] leading-snug text-ink">
+            <MathText>{question.question}</MathText>
+          </h2>
 
           <div className="mt-6 space-y-3" role="radiogroup" aria-label="Answers">
             {question.options.map((option, idx) => {
@@ -227,7 +230,7 @@ export default function QuizContent({ data, onQuizComplete }: QuizContentProps) 
                   >
                     {state === 'right' ? <Check className="h-4 w-4" strokeWidth={3} /> : state === 'wrong' ? <X className="h-4 w-4" strokeWidth={3} /> : String.fromCharCode(65 + idx)}
                   </span>
-                  {option}
+                  <span><MathText>{option}</MathText></span>
                 </motion.button>
               );
             })}
@@ -241,7 +244,7 @@ export default function QuizContent({ data, onQuizComplete }: QuizContentProps) 
                 exit={{ opacity: 0, height: 0 }}
                 className="mt-5 overflow-hidden rounded-2xl bg-sky-soft px-4 py-3 text-ink"
               >
-                {question.explanation}
+                <MathText>{question.explanation}</MathText>
               </motion.p>
             )}
           </AnimatePresence>

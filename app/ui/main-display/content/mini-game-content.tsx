@@ -6,6 +6,7 @@ import { RotateCcw } from 'lucide-react';
 import type { MiniGameData } from '@/app/lib/api-types';
 import { Confetti, CountUp } from '../../celebrate';
 import { bouncy, spring } from '../../motion';
+import MathText from '../../math-text';
 
 interface MiniGameContentProps {
   data: MiniGameData;
@@ -86,7 +87,7 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
                       picked === c.task ? 'border-sky bg-sky-soft' : 'border-line bg-raised hover:border-sky/60'
                     }`}
                   >
-                    {c.task}
+                    <MathText>{c.task}</MathText>
                   </button>
                 </motion.div>
               ))}
@@ -126,7 +127,9 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
                     : 'border-line bg-surface'
                 }`}
               >
-                <p className="text-ink">{c.solution}</p>
+                <p className="text-ink">
+                  <MathText>{c.solution}</MathText>
+                </p>
                 <div className="min-h-11">
                   {answer ? (
                     <motion.button
@@ -141,7 +144,7 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
                         submitted ? (right ? 'bg-mint text-on-sky' : 'bg-coral text-on-sky') : 'bg-sky text-on-sky'
                       }`}
                     >
-                      {answer}
+                      <MathText>{answer}</MathText>
                     </motion.button>
                   ) : (
                     <span className="flex h-11 items-center rounded-2xl border-2 border-dashed border-line px-4 text-sm text-ink-faint">
@@ -149,7 +152,11 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
                     </span>
                   )}
                 </div>
-                {submitted && !right && <p className="text-sm text-ink-soft">Answer: {c.task}</p>}
+                {submitted && !right && (
+                  <p className="text-sm text-ink-soft">
+                    Answer: <MathText>{c.task}</MathText>
+                  </p>
+                )}
               </li>
             );
           })}

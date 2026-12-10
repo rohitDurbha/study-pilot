@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react';
 import { SAMPLE_FLIP_CARD_DATA } from '@/app/lib/sample-data';
 import type { FlipCardSet } from '@/app/lib/api-types';
 import { bouncy } from '../../motion';
+import MathText from '../../math-text';
 
 interface FlipCardContentProps {
   data?: FlipCardSet;
@@ -97,14 +98,18 @@ export default function FlipCardContent({
                 style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
               >
                 <span className="mb-4 rounded-full bg-sky-soft px-3 py-1 text-xs text-sky-ink">Question</span>
-                <span className="text-2xl leading-snug text-ink sm:text-[1.7rem]">{card.front}</span>
+                <span className="text-2xl leading-snug text-ink sm:text-[1.7rem]">
+                  <MathText>{card.front}</MathText>
+                </span>
               </span>
               <span
                 className="absolute inset-0 flex flex-col items-center justify-center rounded-[1.75rem] border border-sun/60 bg-sun-soft p-10 text-center shadow-[var(--shadow-lift)]"
                 style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
               >
                 <span className="mb-4 rounded-full bg-sun px-3 py-1 text-xs text-ink">Answer</span>
-                <span className="text-xl leading-relaxed text-ink sm:text-2xl">{card.back}</span>
+                <span className="text-xl leading-relaxed text-ink sm:text-2xl">
+                  <MathText>{card.back}</MathText>
+                </span>
               </span>
             </motion.button>
           </motion.div>

@@ -4,6 +4,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp, BookOpen, Zap, MessageCircle, Minus, Maximize2, Minimize2, ChevronDown } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { remarkPlugins, rehypePlugins } from '../math-text';
+import { normalizeMath } from '@/app/lib/math';
 import { chatWithAgent, getChatHistory, AgentContext, ChatSource } from '@/app/services/agentService';
 import { BackendError } from '@/app/services/backend-error';
 import { spring } from '../motion';
@@ -68,11 +70,13 @@ function CitationText({
   return (
     <>
       <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
         components={{
           p: ({ children }) => <p>{Array.isArray(children) ? children.map(withBadges) : withBadges(children)}</p>,
         }}
       >
-        {content}
+        {normalizeMath(content)}
       </ReactMarkdown>
       {tooltip && sources[tooltip.idx] && (
         <div
@@ -240,7 +244,9 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
                           {msg.sources && msg.sources.length > 0 ? (
                             <CitationText content={msg.content} sources={msg.sources} onNavigate={onScrollToSection} />
                           ) : (
-                            <ReactMarkdown>{msg.content}</ReactMarkdown>
+                            <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins}>
+                              {normalizeMath(msg.content)}
+                            </ReactMarkdown>
                           )}
                         </div>
                       ) : (

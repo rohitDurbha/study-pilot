@@ -2,6 +2,8 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
+import { remarkPlugins, rehypePlugins } from '../../math-text';
+import { mathForSpeech, normalizeMath } from '@/app/lib/math';
 import { Volume2, VolumeX, Pause, Play, Loader2, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { BACKEND_API_URL, backendAssetUrl } from '@/app/lib/constants';
@@ -12,15 +14,23 @@ interface TextContentProps {
   onSectionDone?: () => void;
 }
 
-function cleanMarkdown(content: string): string {
+function cleanMarkdown(content: string, title?: string): string {
   if (!content) return '';
-  return content
+  let text = content
     .replace(/^```(?:markdown)?\s*/, '')
     .replace(/```$/, '')
     .trim();
+  // Notes often open with a heading that repeats the section title shown above.
+  // Some notes repeat it twice, once at each heading level.
+  for (let first = text.match(/^#{1,3}\s+(.+)\n?/); first; first = text.match(/^#{1,3}\s+(.+)\n?/)) {
+    if (!title || first[1].trim().toLowerCase() !== title.trim().toLowerCase()) break;
+    text = text.slice(first[0].length).trimStart();
+  }
+  return normalizeMath(text);
 }
 
 function prepareForTTS(content: string): string {
+  content = mathForSpeech(content);
   // Split by headings first — add a long pause after each heading
   const text = content
     // Convert headings to spoken form with pauses
@@ -212,8 +222,12 @@ export default function TextContent({ data, onSectionDone }: TextContentProps) {
             prose-hr:border-line
           "
         >
-          <ReactMarkdown components={{ strong: ({ children }) => <strong className="sp-mark">{children}</strong> }}>
-            {cleanMarkdown(data.content)}
+          <ReactMarkdown
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
+            components={{ strong: ({ children }) => <strong className="sp-mark">{children}</strong> }}
+          >
+            {cleanMarkdown(data.content, data.title)}
           </ReactMarkdown>
         </div>
 

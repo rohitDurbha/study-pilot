@@ -94,6 +94,11 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [x] b. End the upload and study checks by deleting every copy of `live-check-note.md`, which also clears the ones earlier runs left behind.
   - [x] c. Let students delete a material from the sidebar, with a confirm step, and drop the browser's copy so the dashboard never restores it.
 
+- [x] 15. Render formulas in math notes. Notes wrote LaTeX as `\( \)` and `\[ \]`, which markdown printed as raw text.
+  - [x] a. Render math with KaTeX (`remark-math` and `rehype-katex`, bundled with the site) in the reading view, flashcards, quiz, game, mind map and assistant.
+  - [x] b. Convert `\( \)`, `\[ \]` and equation environments to dollar math first, and keep a lone price such as "$5" as plain text.
+  - [x] c. Read formulas aloud in words, and drop a heading that only repeats the section title.
+
 ## Needs Rohit
 
 - Create free Groq and Gemini API keys and add them as GROQ_API_KEY and GEMINI_API_KEY in backend/.env. Every backend module now goes through backend/llm.py, which tries Groq first and falls back to Gemini, so no feature that generates content will work until at least one key is set. Afterwards run `python3 smoke_llm.py` inside backend/ to confirm that both keys and the default model names work.
