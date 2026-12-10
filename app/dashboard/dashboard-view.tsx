@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Menu, ChevronsRight } from 'lucide-react';
+import { spring, softSpring } from '@/app/ui/motion';
 import Sidebar, { SavedSource } from '@/app/ui/sidebar/sidebar';
 import { SectionInfo } from '@/app/ui/sidebar/section-progress';
 import { advanceSection } from '@/app/lib/section-progress';
@@ -109,7 +112,7 @@ function MiniCameraPreview() {
       autoPlay
       muted
       playsInline
-      className="w-full h-full object-cover"
+      className="h-full w-full -scale-x-100 object-cover"
     />
   );
 }
@@ -133,6 +136,16 @@ export default function Dashboard() {
   const [isOnBreak, setIsOnBreak] = useState(false);
   const [studioMinimized, setStudioMinimized] = useState(false);
   const [agentMessage, setAgentMessage] = useState<AgentMessage | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  const [isWide, setIsWide] = useState(true);
+
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 768px)');
+    const update = () => setIsWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
 
   const [documentId, setDocumentIdState] = useState<string | null>(null);
   // loadSection runs right after a document is picked or uploaded, before React
@@ -554,29 +567,64 @@ export default function Dashboard() {
     setAgentMessage(null);
   }, [loadSection]);
 
-  return (
-    <div className="flex h-screen bg-gray-50 dark:bg-gray-950">
-      <Sidebar
-        onAddClick={() => setShowModal(true)}
-        sources={sources}
-        onSourceClick={(id) => loadDocument(id)}
-        onSourceRenamed={handleSourceRenamed}
-        sections={sections}
-        currentSectionId={currentSectionId}
-        onSectionClick={handleSectionClick}
-        knowledgeGraph={knowledgeGraph}
-      />
+  const closeRail = () => setRailOpen(false);
+  // The focus panel only shows from md up, so below that the chat sits in the corner.
+  const chatRight = !isWide || !showStudio ? 20 : studioMinimized ? 268 : 340;
 
-      <div className="flex-1 flex flex-col relative">
-        {/* Agent inline card */}
-        {agentMessage && (
-          <AgentCard
-            message={agentMessage.message}
-            buttons={agentMessage.buttons}
-            onAction={handleAgentAction}
-            onDismiss={() => setAgentMessage(null)}
+  return (
+    <div className="flex h-screen overflow-hidden bg-paper text-ink">
+      {/* Study path rail. A drawer on small screens, a column from lg up. */}
+      <AnimatePresence>
+        {railOpen && (
+          <motion.div
+            className="fixed inset-0 z-[64] bg-ink/30 backdrop-blur-[2px] lg:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={closeRail}
           />
         )}
+      </AnimatePresence>
+      <div
+        className={`fixed inset-y-0 left-0 z-[65] w-[288px] flex-shrink-0 border-r border-line transition-transform duration-300 ease-out lg:static lg:z-auto lg:translate-x-0 ${
+          railOpen ? 'translate-x-0 shadow-[var(--shadow-lift)]' : '-translate-x-full'
+        }`}
+      >
+        <Sidebar
+          onAddClick={() => { closeRail(); setShowModal(true); }}
+          sources={sources}
+          onSourceClick={(id) => { closeRail(); loadDocument(id); }}
+          onSourceRenamed={handleSourceRenamed}
+          sections={sections}
+          currentSectionId={currentSectionId}
+          onSectionClick={(id) => { closeRail(); handleSectionClick(id); }}
+          knowledgeGraph={knowledgeGraph}
+        />
+      </div>
+
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3 lg:hidden">
+          <button
+            onClick={() => setRailOpen(true)}
+            aria-label="Open your study path"
+            className="rounded-xl p-2 text-ink-soft hover:bg-raised hover:text-ink"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <span className="truncate text-ink">{currentSectionTitle || 'StudyPilot'}</span>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {agentMessage && (
+            <AgentCard
+              key={agentMessage.message}
+              message={agentMessage.message}
+              buttons={agentMessage.buttons}
+              onAction={handleAgentAction}
+              onDismiss={() => setAgentMessage(null)}
+            />
+          )}
+        </AnimatePresence>
 
         <MainDisplay
           isLoading={isLoading}
@@ -587,43 +635,48 @@ export default function Dashboard() {
           onSectionDone={handleSectionDone}
         />
 
-        {/* Absence bar */}
-        {isAbsent && contentLoaded && !isOnBreak && (
-          <div className="absolute bottom-0 left-0 right-0 bg-gray-800/90 backdrop-blur-sm text-white px-6 py-3 flex items-center justify-between z-50">
-            <span className="text-sm">Still there?</span>
-            <div className="flex gap-3">
-              <button onClick={() => setIsAbsent(false)} className="px-4 py-1.5 text-sm bg-white/20 hover:bg-white/30 rounded-full transition">
-                I&apos;m here
-              </button>
-              <button onClick={() => { setIsAbsent(false); setIsOnBreak(true); }} className="px-4 py-1.5 text-sm bg-blue-600 hover:bg-blue-700 rounded-full transition">
-                Taking a break
-              </button>
-            </div>
-          </div>
-        )}
+        <AnimatePresence>
+          {isAbsent && contentLoaded && !isOnBreak && (
+            <motion.div
+              className="absolute bottom-5 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-4 rounded-[1.5rem] bg-ink px-5 py-3.5 text-paper shadow-[var(--shadow-lift)]"
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 30, opacity: 0 }}
+              transition={spring}
+            >
+              <span>Still with us?</span>
+              <div className="flex gap-2">
+                <button onClick={() => setIsAbsent(false)} className="rounded-full bg-paper/15 px-4 py-2 text-sm hover:bg-paper/25">
+                  I&apos;m here
+                </button>
+                <button onClick={() => { setIsAbsent(false); setIsOnBreak(true); }} className="rounded-full bg-sun px-4 py-2 text-sm text-ink">
+                  Take a break
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Break screen with timer */}
-        {isOnBreak && <BreakScreen onBack={() => setIsOnBreak(false)} />}
-      </div>
+        <AnimatePresence>{isOnBreak && <BreakScreen onBack={() => setIsOnBreak(false)} />}</AnimatePresence>
+      </main>
 
-      {/* Studio Panel — always render for camera, control visibility */}
+      {/* Focus panel. Always mounted once a document is open so the camera keeps running. */}
       {showStudio && (
         <>
-          {/* Full sidebar panel */}
-          <div
-            className={`transition-all duration-500 ease-in-out flex-shrink-0 overflow-hidden ${
-              studioMinimized ? 'w-0' : 'w-[320px]'
-            }`}
+          <motion.div
+            className="hidden flex-shrink-0 overflow-hidden border-l border-line md:block"
+            initial={false}
+            animate={{ width: studioMinimized ? 0 : 320, borderLeftWidth: studioMinimized ? 0 : 1 }}
+            transition={softSpring}
           >
-            <div className="w-[320px] h-full relative">
+            <div className="relative h-full w-[320px]">
               <button
                 onClick={() => setStudioMinimized(true)}
-                className="absolute top-3 right-3 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all shadow-sm"
-                title="Minimize studio"
+                className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink"
+                aria-label="Hide the focus panel"
               >
-                <svg className="h-3.5 w-3.5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 5l7 7-7 7" />
-                </svg>
+                Hide focus
+                <ChevronsRight className="h-3.5 w-3.5" />
               </button>
               <StudioPanel
                 onFocusUpdate={handleFocusUpdate}
@@ -632,49 +685,43 @@ export default function Dashboard() {
                 isContentLoaded={contentLoaded}
               />
             </div>
-          </div>
+          </motion.div>
 
-          {/* Floating widget when minimized — camera + focus stacked above chat */}
-          {studioMinimized && (
-            <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2 animate-in slide-in-from-right duration-300">
-              {/* Camera widget */}
-              <div className="bg-gray-900 rounded-2xl shadow-2xl border border-gray-700/50 overflow-hidden w-56">
-                <div className="relative w-full aspect-[16/9] bg-black">
+          <AnimatePresence>
+            {studioMinimized && (
+              <motion.div
+                className="fixed bottom-5 right-5 z-50 w-56 overflow-hidden rounded-[1.25rem] border border-line bg-night shadow-[var(--shadow-lift)]"
+                initial={{ opacity: 0, scale: 0.85, x: 30 }}
+                animate={{ opacity: 1, scale: 1, x: 0 }}
+                exit={{ opacity: 0, scale: 0.85, x: 30 }}
+                transition={spring}
+              >
+                <div className="relative aspect-video">
                   <MiniCameraPreview />
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <div className={`w-2 h-2 rounded-full animate-pulse ${
-                          focusScore > 60 ? 'bg-green-400' : focusScore > 30 ? 'bg-amber-400' : 'bg-red-400'
-                        }`} />
-                        <span className="text-white text-xs font-semibold">{focusScore}%</span>
-                      </div>
-                      <button
-                        onClick={() => setStudioMinimized(false)}
-                        className="text-gray-400 hover:text-white text-xs transition"
-                      >
-                        Expand
-                      </button>
-                    </div>
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-night/90 to-transparent px-3 pb-2 pt-6">
+                    <span className="flex items-center gap-1.5 text-sm text-white">
+                      <span className={`h-2 w-2 rounded-full ${focusScore > 60 ? 'bg-mint' : focusScore > 30 ? 'bg-sun' : 'bg-coral'}`} />
+                      Focus {focusScore}
+                    </span>
+                    <button onClick={() => setStudioMinimized(false)} className="rounded-full bg-white/15 px-2.5 py-1 text-xs text-white hover:bg-white/25">
+                      Show
+                    </button>
                   </div>
                 </div>
-              </div>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
 
-      {showModal && (
-        <UploadSourcesModal
-          onClose={() => setShowModal(false)}
-          handleFileUpload={handleFileUpload}
-        />
-      )}
+      <AnimatePresence>
+        {showModal && <UploadSourcesModal onClose={() => setShowModal(false)} handleFileUpload={handleFileUpload} />}
+      </AnimatePresence>
 
-      {/* Agent Chat — floating bottom-left, offset from studio */}
       <AgentChat
         isVisible={contentLoaded}
         sessionId={sessionId}
+        rightOffset={chatRight}
         context={{
           documentTitle: currentSectionTitle,
           summaryText: summaryTextRef.current,

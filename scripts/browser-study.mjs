@@ -119,7 +119,7 @@ async function main() {
 
   async function upload(path) {
     const reply = page.waitForResponse((res) => res.url().endsWith('/upload') && res.request().method() === 'POST', { timeout: 180000 });
-    await page.getByRole('button', { name: /Add Source/ }).click();
+    await page.getByRole('button', { name: /Add material/ }).click();
     await page.locator('input[type=file]').setInputFiles(path);
     const res = await reply;
     if (res.status() !== 200) throw new Error(`POST /upload answered ${res.status()}`);
@@ -130,7 +130,7 @@ async function main() {
 
   try {
     await page.goto(`${site}/dashboard`, { waitUntil: 'domcontentloaded', timeout: 90000 });
-    await page.getByRole('button', { name: /Add Source/ }).waitFor({ timeout: 90000 });
+    await page.getByRole('button', { name: /Add material/ }).waitFor({ timeout: 90000 });
 
     let sections = [];
     await step('uploading a note', async () => {

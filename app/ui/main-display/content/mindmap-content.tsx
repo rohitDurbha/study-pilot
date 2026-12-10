@@ -20,12 +20,14 @@ interface MindmapContentProps {
 
 let nodeCounter = 0;
 
+// Root in ink, first branches in sky, deeper ideas on soft fills, so the
+// eye reads the map from the middle outwards.
 const colors = [
-  { bg: '#3b82f6', border: '#2563eb' }, // blue - root
-  { bg: '#6366f1', border: '#4f46e5' }, // indigo
-  { bg: '#8b5cf6', border: '#7c3aed' }, // violet
-  { bg: '#a855f7', border: '#9333ea' }, // purple
-  { bg: '#d946ef', border: '#c026d3' }, // fuchsia
+  { bg: 'var(--ink)', border: 'var(--ink)', text: 'var(--paper)' },
+  { bg: 'var(--sky)', border: 'var(--sky)', text: '#ffffff' },
+  { bg: 'var(--sky-soft)', border: 'var(--sky)', text: 'var(--ink)' },
+  { bg: 'var(--sun-soft)', border: 'var(--sun)', text: 'var(--ink)' },
+  { bg: 'var(--surface)', border: 'var(--line)', text: 'var(--ink)' },
 ];
 
 function getColor(depth: number) {
@@ -62,17 +64,18 @@ function flattenTree(
       position: { x: 0, y: 0 },
       style: {
         background: color.bg,
-        color: '#ffffff',
+        color: color.text,
         border: `2px solid ${color.border}`,
-        borderRadius: '10px',
+        fontFamily: 'var(--font-brodine)',
+        borderRadius: '16px',
         padding: '10px 14px',
-        fontSize: '11px',
-        fontWeight: '500',
+        fontSize: '12px',
+        fontWeight: '400',
         whiteSpace: 'pre-line',
         textAlign: 'left',
         lineHeight: '1.5',
         maxWidth: '220px',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+        boxShadow: 'var(--shadow-soft)',
       },
     });
   } else {
@@ -84,15 +87,16 @@ function flattenTree(
       position: { x: 0, y: 0 },
       style: {
         background: color.bg,
-        color: '#ffffff',
+        color: color.text,
         border: `2px solid ${color.border}`,
-        borderRadius: isRoot ? '12px' : '8px',
+        fontFamily: 'var(--font-brodine)',
+        borderRadius: isRoot ? '20px' : '14px',
         padding: isRoot ? '10px 20px' : '6px 14px',
-        fontSize: isRoot ? '14px' : '12px',
-        fontWeight: isRoot ? '700' : '500',
-        maxWidth: '180px',
+        fontSize: isRoot ? '16px' : '13px',
+        fontWeight: '400',
+        maxWidth: isRoot ? '260px' : '190px',
         textAlign: 'center',
-        boxShadow: '0 2px 6px rgba(0,0,0,0.12)',
+        boxShadow: 'var(--shadow-soft)',
       },
     });
 
@@ -108,7 +112,8 @@ function flattenTree(
       source: parentId,
       target: id,
       type: 'smoothstep',
-      style: { stroke: '#64748b', strokeWidth: 2 },
+      style: { stroke: 'var(--ink-faint)', strokeWidth: 2 },
+      animated: false,
     });
   }
 }
@@ -167,7 +172,7 @@ function MindmapFlow({ data }: MindmapContentProps) {
       minZoom={0.3}
       maxZoom={1.5}
     >
-      <Background color="#475569" gap={24} size={1} />
+      <Background color="var(--line)" gap={22} size={1.5} />
       <Controls showInteractive={false} />
     </ReactFlow>
   );
@@ -176,14 +181,12 @@ function MindmapFlow({ data }: MindmapContentProps) {
 export default function MindmapContent({ data }: MindmapContentProps) {
   if (!data || !data.root?.title) {
     return (
-      <div className="w-full p-8 text-center text-gray-400">
-        No mindmap data available
-      </div>
+      <p className="mt-20 text-ink-soft">No mind map came back for this section. Try the tab again.</p>
     );
   }
 
   return (
-    <div className="w-full h-[75vh]">
+    <div className="h-[72vh] w-full max-w-5xl overflow-hidden rounded-[1.75rem] border border-line bg-surface shadow-[var(--shadow-soft)]">
       <ReactFlowProvider>
         <MindmapFlow data={data} />
       </ReactFlowProvider>

@@ -1,78 +1,78 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 interface BreakScreenProps {
   onBack: () => void;
 }
 
+/** A calm break with a breathing guide: four seconds in, four seconds out. */
 export default function BreakScreen({ onBack }: BreakScreenProps) {
   const [elapsed, setElapsed] = useState(0);
   const startTime = useRef(Date.now());
+  const reduce = useReducedMotion();
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startTime.current) / 1000));
-    }, 1000);
+    const interval = setInterval(() => setElapsed(Math.floor((Date.now() - startTime.current) / 1000)), 1000);
     return () => clearInterval(interval);
   }, []);
 
   const minutes = Math.floor(elapsed / 60);
   const seconds = elapsed % 60;
-
-  // Breathing animation — gentle scale pulse
-  const breathPhase = (elapsed % 8) / 8; // 8 second breath cycle
-  const scale = 1 + Math.sin(breathPhase * Math.PI * 2) * 0.05;
+  const breathingIn = elapsed % 8 < 4;
 
   return (
-    <div className="absolute inset-0 bg-gray-950/98 backdrop-blur-md flex items-center justify-center z-50">
-      <div className="text-center">
-        {/* Breathing circle with timer */}
-        <div className="relative w-48 h-48 mx-auto mb-8">
-          {/* Outer ring — subtle glow */}
-          <div
-            className="absolute inset-0 rounded-full border border-blue-500/20"
-            style={{ transform: `scale(${scale})`, transition: 'transform 0.5s ease' }}
+    <motion.div
+      className="absolute inset-0 z-50 flex items-center justify-center bg-paper/95 backdrop-blur-md"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="px-6 text-center">
+        <div className="relative mx-auto flex h-56 w-56 items-center justify-center">
+          <motion.span
+            className="absolute inset-0 rounded-full bg-sky-soft"
+            animate={reduce ? undefined : { scale: [0.78, 1, 0.78] }}
+            transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
           />
-          {/* Middle ring */}
-          <div
-            className="absolute inset-3 rounded-full border border-blue-500/30"
-            style={{ transform: `scale(${scale * 0.98})`, transition: 'transform 0.5s ease' }}
+          <motion.span
+            className="absolute inset-8 rounded-full bg-sky/20"
+            animate={reduce ? undefined : { scale: [0.85, 1, 0.85] }}
+            transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
           />
-          {/* Inner circle */}
-          <div
-            className="absolute inset-6 rounded-full bg-blue-950/50 border border-blue-500/20 flex flex-col items-center justify-center"
-            style={{ transform: `scale(${scale * 0.96})`, transition: 'transform 0.5s ease' }}
-          >
-            <span className="text-3xl font-light text-white tabular-nums">
+          <div className="relative">
+            <AnimatePresence mode="wait">
+              <motion.p
+                key={breathingIn ? 'in' : 'out'}
+                className="text-lg text-sky-ink"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+              >
+                {breathingIn ? 'Breathe in' : 'Breathe out'}
+              </motion.p>
+            </AnimatePresence>
+            <p className="mt-1 text-3xl tabular-nums text-ink">
               {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-            </span>
-            <span className="text-xs text-blue-300/60 mt-1">break time</span>
+            </p>
           </div>
         </div>
 
-        {/* Message */}
-        <h2 className="text-xl font-light text-white/90 mb-2">Take a breath</h2>
-        <p className="text-gray-500 text-sm mb-10 max-w-xs mx-auto">
-          Step away, stretch, or just close your eyes for a moment.
-          Your progress is saved.
-        </p>
+        <h2 className="mt-8 text-2xl text-ink">Take a breather</h2>
+        <p className="mx-auto mt-2 max-w-xs text-ink-soft">Stand up, stretch or rest your eyes for a moment. Your place is saved.</p>
 
-        {/* Back button */}
-        <button
+        <motion.button
           onClick={onBack}
-          className="px-8 py-3 bg-white/10 hover:bg-white/20 text-white rounded-full transition-all duration-300 font-medium border border-white/10 hover:border-white/20"
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.97 }}
+          className="mt-8 rounded-full bg-ink px-8 py-3 text-paper shadow-[var(--shadow-lift)]"
         >
-          I&apos;m ready to continue
-        </button>
+          Back to studying
+        </motion.button>
 
-        {/* Subtle tip */}
-        {elapsed > 60 && (
-          <p className="text-gray-600 text-xs mt-6 animate-in fade-in duration-1000">
-            Short breaks every 25 minutes help retain what you learn
-          </p>
-        )}
+        {elapsed > 60 && <p className="mt-6 text-sm text-ink-faint">A short break every 25 minutes helps new ideas stick.</p>}
       </div>
-    </div>
+    </motion.div>
   );
 }

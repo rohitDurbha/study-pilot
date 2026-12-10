@@ -1,8 +1,8 @@
 'use client';
 
-import { Brain } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { motion } from 'framer-motion';
 import type { FocusSignals } from '@/app/lib/focus-detection';
+import { softSpring } from '../motion';
 
 interface FocusDisplayProps {
   focusScore: number;
@@ -11,107 +11,64 @@ interface FocusDisplayProps {
   signals: FocusSignals | null;
 }
 
-function FocusProgressBar({ value }: { value: number }) {
-  const getColor = (level: number) => {
-    if (level < 30) return '#ef4444';
-    if (level < 70) return '#eab308';
-    return '#22c55e';
-  };
+function tone(level: number) {
+  if (level < 30) return { color: 'var(--coral)', label: 'Time for a short break' };
+  if (level < 70) return { color: 'var(--sun)', label: 'Drifting a little' };
+  if (level < 90) return { color: 'var(--mint)', label: 'Locked in' };
+  return { color: 'var(--mint)', label: 'Deep focus' };
+}
+
+const R = 52;
+const C = 2 * Math.PI * R;
+
+export default function FocusDisplay({ focusScore, isCameraActive, isCalibrated, signals }: FocusDisplayProps) {
+  const live = isCameraActive && isCalibrated;
+  const { color, label } = tone(focusScore);
+  const status = !isCameraActive ? 'Turn on the camera to track focus' : !isCalibrated ? 'Getting to know your face' : label;
 
   return (
-    <div className="w-full bg-gray-200 rounded-full overflow-hidden h-3">
-      <div
-        className="h-full rounded-full transition-all duration-1000 ease-out"
-        style={{
-          width: `${value}%`,
-          backgroundColor: getColor(value),
-        }}
-      />
-    </div>
-  );
-}
-
-function getLabel(level: number): string {
-  if (level < 30) return 'Take a break!';
-  if (level < 70) return 'We can do better';
-  if (level < 90) return 'Locked in';
-  return 'Deep focus';
-}
-
-function getLabelColor(level: number): string {
-  if (level < 30) return '#ef4444';
-  if (level < 70) return '#eab308';
-  return '#22c55e';
-}
-
-export default function FocusDisplay({
-  focusScore,
-  isCameraActive,
-  isCalibrated,
-  signals,
-}: FocusDisplayProps) {
-  const statusColor = !isCameraActive
-    ? '#ef4444'
-    : !isCalibrated
-    ? '#eab308'
-    : '#22c55e';
-
-  return (
-    <Card className="shadow-sm">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Brain className="h-4 w-4" /> Focus Level
+    <section className="rounded-[1.5rem] border border-line bg-surface p-5" aria-label="Focus">
+      <h3 className="text-base text-ink">Focus</h3>
+      <div className="mt-3 flex items-center gap-5">
+        <div className="relative h-32 w-32 flex-shrink-0">
+          <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90" aria-hidden="true">
+            <circle cx="64" cy="64" r={R} fill="none" stroke="var(--raised)" strokeWidth="12" />
+            <motion.circle
+              cx="64"
+              cy="64"
+              r={R}
+              fill="none"
+              strokeWidth="12"
+              strokeLinecap="round"
+              strokeDasharray={C}
+              initial={false}
+              animate={{ strokeDashoffset: C * (1 - (live ? focusScore : 0) / 100), stroke: live ? color : 'var(--line)' }}
+              transition={softSpring}
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-3xl text-ink">{live ? focusScore : '--'}</span>
+            <span className="text-xs text-ink-faint">out of 100</span>
           </div>
-          <div
-            className="h-2.5 w-2.5 rounded-full"
-            style={{ backgroundColor: statusColor }}
-          />
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div className="text-2xl font-bold">{focusScore}%</div>
-            <div
-              className="text-sm font-medium"
-              style={{ color: getLabelColor(focusScore) }}
-            >
-              {isCameraActive && isCalibrated
-                ? getLabel(focusScore)
-                : !isCameraActive
-                ? 'Camera off'
-                : 'Calibrate to start'}
-            </div>
-          </div>
-
-          <FocusProgressBar value={focusScore} />
-
-          <div className="flex justify-between mt-1 text-xs text-gray-500">
-            <span>0%</span>
-            <span>50%</span>
-            <span>100%</span>
-          </div>
-
-          {/* Signal breakdown — small detail for power users */}
-          {signals && isCameraActive && isCalibrated && (
-            <div className="grid grid-cols-2 gap-2 mt-2 text-xs text-gray-500">
-              <div>
-                Eyes: {signals.facePresent ? (signals.ear * 100).toFixed(0) : '--'}
-              </div>
-              <div>
-                Gaze: {signals.facePresent ? ((1 - signals.gazeDeviation) * 100).toFixed(0) : '--'}%
-              </div>
-              <div>
-                Blinks: {signals.facePresent ? signals.blinkRate.toFixed(0) : '--'}/min
-              </div>
-              <div>
-                Head: {signals.facePresent ? ((1 - signals.headPoseDeviation) * 100).toFixed(0) : '--'}%
-              </div>
-            </div>
-          )}
         </div>
-      </CardContent>
-    </Card>
+        <p className="text-ink-soft">{status}</p>
+      </div>
+
+      {signals && live && (
+        <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
+          {[
+            ['Eyes open', signals.facePresent ? `${(signals.ear * 100).toFixed(0)}` : '--'],
+            ['Looking at screen', signals.facePresent ? `${((1 - signals.gazeDeviation) * 100).toFixed(0)}%` : '--'],
+            ['Blinks', signals.facePresent ? `${signals.blinkRate.toFixed(0)} a minute` : '--'],
+            ['Head steady', signals.facePresent ? `${((1 - signals.headPoseDeviation) * 100).toFixed(0)}%` : '--'],
+          ].map(([k, v]) => (
+            <div key={k} className="rounded-xl bg-raised px-3 py-2">
+              <dt className="text-ink-faint">{k}</dt>
+              <dd className="text-ink">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
   );
 }

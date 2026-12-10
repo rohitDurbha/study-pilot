@@ -1,110 +1,119 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import ModalHeader from '@/app/ui/modal/modal-header';
+import { AnimatePresence, motion } from 'framer-motion';
+import { X, Upload, ClipboardPaste } from 'lucide-react';
 import UploadArea from '@/app/ui/modal/upload-area';
-import SourceOptions from '@/app/ui/modal/source-options';
+import { ease, spring } from '../motion';
 
 interface UploadSourcesModalProps {
   onClose?: () => void;
   handleFileUpload?: (files: File[]) => void;
 }
 
-export default function UploadSourcesModal({
-  onClose,
-  handleFileUpload,
-}: UploadSourcesModalProps) {
-  const [showTextInput, setShowTextInput] = useState(false);
+const MODES = [
+  { id: 'file', label: 'Upload file', icon: Upload },
+  { id: 'text', label: 'Paste text', icon: ClipboardPaste },
+] as const;
+
+export default function UploadSourcesModal({ onClose, handleFileUpload }: UploadSourcesModalProps) {
+  const [mode, setMode] = useState<'file' | 'text'>('file');
   const [pastedText, setPastedText] = useState('');
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && onClose) onClose();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose?.();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
   }, [onClose]);
 
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = 'auto'; };
-  }, []);
-
-  const handleFilesSelected = (files: File[]) => {
-    if (handleFileUpload) handleFileUpload(files);
-  };
-
-  const handleTextSubmit = () => {
+  const submitText = () => {
     if (!pastedText.trim()) return;
-    // Convert pasted text to a File object
-    const blob = new Blob([pastedText], { type: 'text/plain' });
-    const file = new File([blob], 'pasted-notes.txt', { type: 'text/plain' });
-    if (handleFileUpload) handleFileUpload([file]);
-    if (onClose) onClose();
+    const file = new File([new Blob([pastedText], { type: 'text/plain' })], 'pasted-notes.txt', { type: 'text/plain' });
+    handleFileUpload?.([file]);
+    onClose?.();
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 backdrop-blur-sm">
-      <div className="bg-white dark:bg-gray-900 dark:text-gray-100 rounded-xl w-full max-w-3xl max-h-[90vh] overflow-hidden shadow-2xl">
-        <div className="p-7 h-full flex flex-col">
-          <ModalHeader title="Add study material" onClose={onClose} />
+    <motion.div
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/40 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      onClick={onClose}
+    >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sp-upload-title"
+        className="w-full max-w-xl rounded-t-[2rem] border border-line bg-surface p-6 shadow-[var(--shadow-lift)] sm:rounded-[2rem] sm:p-8"
+        initial={{ y: 40, opacity: 0, scale: 0.97 }}
+        animate={{ y: 0, opacity: 1, scale: 1 }}
+        exit={{ y: 24, opacity: 0, scale: 0.98 }}
+        transition={spring}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="sp-upload-title" className="text-2xl tracking-tight text-ink">
+              Add study material
+            </h2>
+            <p className="mt-1 text-ink-soft">A chapter, a handout or your own notes all work well.</p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="rounded-full p-2 text-ink-soft transition-colors hover:bg-raised hover:text-ink">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-          <div className="flex-1 overflow-y-auto pr-1 mt-4">
-            {/* Tab toggle */}
-            <div className="flex gap-2 mb-4">
-              <button
-                onClick={() => setShowTextInput(false)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
-                  !showTextInput
-                    ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
-                }`}
-              >
-                Upload file
-              </button>
-              <button
-                onClick={() => setShowTextInput(true)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
-                  showTextInput
-                    ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
-                }`}
-              >
-                Paste text
-              </button>
-            </div>
+        <div className="mt-6 inline-flex rounded-full bg-raised p-1" role="tablist">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              role="tab"
+              aria-selected={mode === m.id}
+              onClick={() => setMode(m.id)}
+              className={`relative flex items-center gap-2 rounded-full px-4 py-2 text-sm transition-colors ${mode === m.id ? 'text-ink' : 'text-ink-soft hover:text-ink'}`}
+            >
+              {mode === m.id && <motion.span layoutId="sp-upload-mode" className="absolute inset-0 rounded-full bg-surface shadow-[var(--shadow-soft)]" transition={spring} />}
+              <m.icon className="relative h-4 w-4" aria-hidden="true" />
+              <span className="relative">{m.label}</span>
+            </button>
+          ))}
+        </div>
 
-            {showTextInput ? (
-              <div>
+        <div className="mt-5">
+          <AnimatePresence mode="wait" initial={false}>
+            {mode === 'text' ? (
+              <motion.div key="text" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2, ease }}>
                 <textarea
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
-                  placeholder="Paste your study notes, markdown, or any text here..."
-                  className="w-full h-64 p-4 border dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-gray-100"
+                  placeholder="Paste your notes, a chapter or any text you want to learn"
+                  aria-label="Text to study"
+                  className="h-56 w-full resize-none rounded-2xl border-2 border-line bg-paper p-4 text-ink placeholder:text-ink-faint focus:border-sky focus:outline-none"
                 />
                 <button
-                  onClick={handleTextSubmit}
+                  onClick={submitText}
                   disabled={!pastedText.trim()}
-                  className="mt-3 w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white rounded-lg font-medium transition"
+                  className="mt-4 w-full rounded-2xl bg-ink py-3.5 text-paper transition-opacity disabled:opacity-35"
                 >
-                  Process text
+                  Build my study path
                 </button>
-              </div>
+              </motion.div>
             ) : (
-              <>
-                <UploadArea
-                  onFilesSelected={handleFilesSelected}
-                  onUploadComplete={onClose}
-                />
-                <div className="mt-4 mb-4">
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">Supported formats</p>
-                  <SourceOptions />
-                </div>
-              </>
+              <motion.div key="file" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2, ease }}>
+                <UploadArea onFilesSelected={(files) => handleFileUpload?.(files)} onUploadComplete={onClose} />
+              </motion.div>
             )}
-          </div>
+          </AnimatePresence>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

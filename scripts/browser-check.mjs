@@ -69,9 +69,9 @@ async function main() {
     await page.waitForURL(/\/dashboard/, { timeout: 30000 }).catch(() => {});
     // A cold function can take a while to answer the document list.
     await page.waitForResponse((res) => res.url().includes('/backend/api/documents'), { timeout: 90000 }).catch(() => {});
-    const addSource = page.getByRole('button', { name: /Add Source/ });
+    const addSource = page.getByRole('button', { name: /Add material/ });
     await addSource.waitFor({ timeout: 30000 });
-    sawDashboard = await page.getByText('StudyBuddy', { exact: true }).first().isVisible();
+    sawDashboard = await page.getByText('StudyPilot', { exact: true }).first().isVisible();
     await addSource.click();
     dialogOpened = await page
       .getByText('Add study material')

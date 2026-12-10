@@ -1,6 +1,8 @@
 'use client';
 
-import { CheckCircle, Circle, BookOpen, HelpCircle, Loader2 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Check } from 'lucide-react';
+import { spring, softSpring } from '../motion';
 
 export interface SectionInfo {
   id: string;
@@ -17,73 +19,101 @@ interface SectionProgressProps {
   onSectionClick: (sectionId: string) => void;
 }
 
-function getStatusIcon(status: string, isCurrent: boolean) {
-  if (isCurrent) return <Loader2 className="h-3.5 w-3.5 text-blue-500 animate-spin" />;
-  switch (status) {
-    case 'mastered':
-      return <CheckCircle className="h-3.5 w-3.5 text-green-500" />;
-    case 'tested':
-      return <CheckCircle className="h-3.5 w-3.5 text-blue-500" />;
-    case 'read':
-      return <BookOpen className="h-3.5 w-3.5 text-amber-500" />;
-    case 'in_progress':
-      return <Loader2 className="h-3.5 w-3.5 text-blue-400" />;
-    default:
-      return <Circle className="h-3.5 w-3.5 text-gray-300 dark:text-gray-600" />;
-  }
-}
-
-function getStatusLabel(status: string, quizScore?: number | null) {
+function statusLabel(status: string, quizScore?: number | null) {
   switch (status) {
     case 'mastered': return 'Mastered';
-    case 'tested': return quizScore ? `${Math.round(quizScore * 100)}%` : 'Tested';
+    case 'tested': return quizScore != null ? `Quiz ${Math.round(quizScore * 100)}%` : 'Quizzed';
     case 'read': return 'Read';
-    case 'in_progress': return 'Reading...';
-    default: return '';
+    case 'in_progress': return 'Reading';
+    default: return 'Not started';
   }
 }
 
+function isDone(status: string) {
+  return status === 'mastered' || status === 'tested';
+}
+
+/**
+ * The study path. Sections are stops on a route, and a ring glides to the
+ * stop the student is on, so moving between sections is easy to follow.
+ */
 export default function SectionProgressList({ sections, currentSectionId, onSectionClick }: SectionProgressProps) {
-  const mastered = sections.filter(s => s.status === 'mastered' || s.status === 'tested').length;
+  const done = sections.filter((s) => isDone(s.status)).length;
+  const pct = sections.length > 0 ? (done / sections.length) * 100 : 0;
 
   return (
-    <div className="mt-4">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Sections</h3>
-        <span className="text-xs text-gray-400 dark:text-gray-500">{mastered}/{sections.length}</span>
+    <section className="mt-6" aria-label="Study path">
+      <div className="flex items-baseline justify-between">
+        <h3 className="text-base text-ink">Your path</h3>
+        <span className="text-sm text-ink-soft">
+          {done} of {sections.length} done
+        </span>
       </div>
-
-      {/* Progress bar */}
-      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5 mb-3">
-        <div
-          className="h-full rounded-full bg-green-500 transition-all duration-500"
-          style={{ width: `${sections.length > 0 ? (mastered / sections.length) * 100 : 0}%` }}
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-raised">
+        <motion.div
+          className="h-full rounded-full bg-mint"
+          initial={false}
+          animate={{ width: `${pct}%` }}
+          transition={softSpring}
         />
       </div>
 
-      {/* Section list */}
-      <div className="space-y-1">
-        {sections.map((section) => {
+      <ol className="relative mt-4">
+        {sections.map((section, i) => {
           const isCurrent = section.id === currentSectionId;
+          const doneHere = isDone(section.status);
+          const started = section.status !== 'not_started';
+          const isLast = i === sections.length - 1;
           return (
-            <button
-              key={section.id}
-              onClick={() => onSectionClick(section.id)}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left transition text-sm ${
-                isCurrent
-                  ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
-                  : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300'
-              }`}
-            >
-              {getStatusIcon(section.status, isCurrent)}
-              <span className="flex-1 truncate text-xs">{section.title}</span>
-              <span className="text-xs text-gray-400 dark:text-gray-500 flex-shrink-0">
-                {getStatusLabel(section.status, section.quiz_score)}
-              </span>
-            </button>
+            <li key={section.id} className="relative">
+              {!isLast && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute left-[15px] top-8 bottom-[-6px] w-0 border-l-2 ${
+                    doneHere ? 'border-solid border-mint' : 'border-dashed border-line'
+                  }`}
+                />
+              )}
+              <button
+                onClick={() => onSectionClick(section.id)}
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`group relative flex w-full items-start gap-3 rounded-xl py-1.5 pr-2 text-left transition-colors ${
+                  isCurrent ? '' : 'hover:bg-raised/70'
+                }`}
+              >
+                <span className="relative mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center">
+                  {isCurrent && (
+                    <motion.span
+                      layoutId="sp-path-marker"
+                      className="absolute inset-[-4px] rounded-full border-2 border-sky bg-sky-soft"
+                      transition={spring}
+                    />
+                  )}
+                  <span
+                    className={`relative flex h-8 w-8 items-center justify-center rounded-full text-sm transition-colors duration-300 ${
+                      section.status === 'mastered'
+                        ? 'bg-sun text-ink'
+                        : doneHere
+                        ? 'bg-mint text-on-sky'
+                        : started
+                        ? 'bg-sky text-on-sky'
+                        : 'border-2 border-line bg-surface text-ink-soft'
+                    }`}
+                  >
+                    {doneHere ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}
+                  </span>
+                </span>
+                <span className="min-w-0 flex-1 pt-1">
+                  <span className={`block truncate text-[0.95rem] ${isCurrent ? 'text-ink' : 'text-ink-soft group-hover:text-ink'}`}>
+                    {section.title}
+                  </span>
+                  <span className="block text-xs text-ink-faint">{statusLabel(section.status, section.quiz_score)}</span>
+                </span>
+              </button>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ol>
+    </section>
   );
 }

@@ -127,7 +127,7 @@ The CI workflow also walks a student's whole path through the dashboard in headl
 
 ### A quick tour
 
-1. Open http://localhost:3000 and click **+ Add Source** to upload a PDF, text or markdown file.
+1. Open http://localhost:3000 and click **Add material** to upload a PDF, text or markdown file.
 2. Wait while the backend splits the document into sections and the agent introduces the material.
 3. Read a section and click **Done with this section** so the agent can offer a quiz or move you along.
 4. Allow camera access if you want focus tracking, and the agent will suggest a new format whenever your focus drops.

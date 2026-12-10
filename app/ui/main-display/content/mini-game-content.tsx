@@ -1,149 +1,182 @@
 'use client';
 
 import React, { useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
+import { RotateCcw } from 'lucide-react';
 import type { MiniGameData } from '@/app/lib/api-types';
+import { Confetti, CountUp } from '../../celebrate';
+import { bouncy, spring } from '../../motion';
 
 interface MiniGameContentProps {
   data: MiniGameData;
 }
 
+/**
+ * Match each answer to its question. Answers can be dragged onto a slot, or
+ * tapped and then a slot tapped, which works on phones and tablets too.
+ */
 export default function MiniGameContent({ data }: MiniGameContentProps) {
-  const [droppedTasks, setDroppedTasks] = useState<{ [key: string]: string }>({});
-  const [draggingTask, setDraggingTask] = useState<string | null>(null);
+  const [placed, setPlaced] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [hoverSlot, setHoverSlot] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
-  // 🛡️ PROTECTION: If data is undefined or empty
   if (!data || !data.challenges || data.challenges.length === 0) {
-    return (
-      <div className="w-full p-8 text-center text-red-500">
-        No mini-game challenges available.
-      </div>
-    );
+    return <p className="mt-20 text-ink-soft">No game came back for this section. Try the Game tab again.</p>;
   }
 
-  const handleDragStart = (task: string) => {
+  const challenges = data.challenges;
+  const used = new Set(Object.values(placed));
+  const tray = challenges.filter((c) => !used.has(c.task));
+  const allPlaced = Object.keys(placed).length === challenges.length;
+  const score = challenges.filter((c) => placed[c.solution] === c.task).length;
+
+  const place = (slot: string, task: string | null) => {
+    if (!task || submitted) return;
+    setPlaced((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) if (v !== task) next[k] = v;
+      next[slot] = task;
+      return next;
+    });
+    setPicked(null);
+  };
+
+  const unplace = (slot: string) => {
     if (submitted) return;
-    setDraggingTask(task);
+    setPlaced((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
   };
 
-  const handleDrop = (solution: string) => {
-    if (draggingTask) {
-      setDroppedTasks(prev => ({
-        ...prev,
-        [solution]: draggingTask,
-      }));
-      setDraggingTask(null);
-    }
-  };
-
-  const handleSubmit = () => {
-    setSubmitted(true);
-  };
-
-  const handleReset = () => {
-    setDroppedTasks({});
+  const reset = () => {
+    setPlaced({});
+    setPicked(null);
     setSubmitted(false);
   };
 
-  const isAllDropped = Object.keys(droppedTasks).length === data.challenges.length;
-
-  const calculateScore = () => {
-    let score = 0;
-    data.challenges.forEach((challenge) => {
-      if (droppedTasks[challenge.solution] === challenge.task) {
-        score += 1;
-      }
-    });
-    return score;
-  };
-
   return (
-    <div className="w-full h-full max-w-4xl mx-auto p-6 flex flex-col gap-6 overflow-auto">
-      <h1 className="text-2xl font-bold text-center">{data.title}</h1>
+    <div className="relative w-full max-w-4xl">
+      <h2 className="text-center text-2xl tracking-tight text-ink">{data.title}</h2>
+      <p className="mt-1 text-center text-sm text-ink-soft">Drag an answer onto its question, or tap an answer and then tap a question.</p>
 
-      <div className="flex flex-col md:flex-row gap-8 mt-8">
-        {/* Draggables */}
-        <div className="flex-1 bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg min-h-[200px]">
-          <h2 className="font-semibold text-center mb-4">Tasks</h2>
-          <div className="flex flex-wrap gap-3 justify-center">
-            {data.challenges
-              .filter(challenge => !Object.values(droppedTasks).includes(challenge.task))
-              .map((challenge, idx) => (
-                <div
-                  key={idx}
-                  draggable={!submitted}
-                  onDragStart={() => handleDragStart(challenge.task)}
-                  className={`p-3 bg-white dark:bg-gray-700 dark:text-gray-100 rounded-md shadow-md cursor-move text-center w-40 ${
-                    submitted ? "opacity-50 cursor-default" : ""
-                  }`}
+      <LayoutGroup>
+        <div className="sticky top-0 z-10 mt-6 rounded-[1.5rem] border border-line bg-surface/90 p-4 backdrop-blur">
+          <div className="flex min-h-12 flex-wrap justify-center gap-2.5">
+            <AnimatePresence>
+              {tray.map((c) => (
+                <motion.div
+                  key={c.task}
+                  layoutId={`chip-${c.task}`}
+                  layout
+                  transition={spring}
+                  animate={picked === c.task ? { y: -4 } : { y: 0 }}
                 >
-                  {challenge.task}
-                </div>
+                  {/* A plain button keeps the browser's own drag and drop, which motion elements take over. */}
+                  <button
+                    draggable={!submitted}
+                    onDragStart={() => setDragging(c.task)}
+                    onDragEnd={() => setDragging(null)}
+                    onClick={() => setPicked(picked === c.task ? null : c.task)}
+                    aria-pressed={picked === c.task}
+                    className={`cursor-grab rounded-2xl border-2 px-4 py-2.5 text-[0.95rem] text-ink active:cursor-grabbing ${
+                      picked === c.task ? 'border-sky bg-sky-soft' : 'border-line bg-raised hover:border-sky/60'
+                    }`}
+                  >
+                    {c.task}
+                  </button>
+                </motion.div>
               ))}
+            </AnimatePresence>
+            {tray.length === 0 && !submitted && <span className="self-center text-sm text-ink-soft">Every answer is placed. Check your matches below.</span>}
           </div>
         </div>
 
-        {/* Droppables */}
-        <div className="flex-1 bg-green-50 dark:bg-green-900/20 p-4 rounded-lg min-h-[200px]">
-          <h2 className="font-semibold text-center mb-4">Solutions (Questions)</h2>
-          <div className="flex flex-col gap-4">
-            {data.challenges.map((challenge, idx) => {
-              const userAnswer = droppedTasks[challenge.solution];
-              const isCorrect = userAnswer === challenge.task;
-
-              return (
-                <div
-                  key={idx}
-                  onDragOver={e => e.preventDefault()}
-                  onDrop={() => handleDrop(challenge.solution)}
-                  className={`p-4 rounded-md min-h-[80px] flex flex-col items-center justify-start gap-2
-                    ${submitted ? (isCorrect ? "bg-green-100 dark:bg-green-900/30 border border-green-400" : "bg-red-100 dark:bg-red-900/30 border border-red-400") : "bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600"}
-                  `}
-                >
-                  {/* Always show the solution/question */}
-                  <div className="text-sm font-semibold text-gray-700 dark:text-gray-200 text-center">
-                    {challenge.solution}
-                  </div>
-
-                  {/* Below, show dropped answer */}
-                  <div className="mt-2">
-                    {userAnswer ? (
-                      <div className="font-medium">{userAnswer}</div>
-                    ) : (
-                      <div className="text-gray-400 italic">Drop Answer Here</div>
-                    )}
-                  </div>
+        <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+          {challenges.map((c) => {
+            const answer = placed[c.solution];
+            const right = answer === c.task;
+            const target = picked || dragging;
+            return (
+              <li
+                key={c.solution}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setHoverSlot(c.solution);
+                }}
+                onDragLeave={() => setHoverSlot(null)}
+                onDrop={() => {
+                  place(c.solution, dragging);
+                  setDragging(null);
+                  setHoverSlot(null);
+                }}
+                onClick={() => picked && place(c.solution, picked)}
+                className={`flex min-h-[7.5rem] flex-col justify-between gap-3 rounded-[1.5rem] border-2 p-4 transition-colors ${
+                  submitted
+                    ? right
+                      ? 'border-mint bg-mint-soft'
+                      : 'border-coral bg-coral-soft'
+                    : hoverSlot === c.solution
+                    ? 'border-sky bg-sky-soft'
+                    : target
+                    ? 'cursor-pointer border-dashed border-sky/50 bg-surface'
+                    : 'border-line bg-surface'
+                }`}
+              >
+                <p className="text-ink">{c.solution}</p>
+                <div className="min-h-11">
+                  {answer ? (
+                    <motion.button
+                      layoutId={`chip-${answer}`}
+                      transition={spring}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        unplace(c.solution);
+                      }}
+                      aria-label={`Remove ${answer}`}
+                      className={`rounded-2xl px-4 py-2.5 text-left text-[0.95rem] ${
+                        submitted ? (right ? 'bg-mint text-on-sky' : 'bg-coral text-on-sky') : 'bg-sky text-on-sky'
+                      }`}
+                    >
+                      {answer}
+                    </motion.button>
+                  ) : (
+                    <span className="flex h-11 items-center rounded-2xl border-2 border-dashed border-line px-4 text-sm text-ink-faint">
+                      Drop an answer here
+                    </span>
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+                {submitted && !right && <p className="text-sm text-ink-soft">Answer: {c.task}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      </LayoutGroup>
 
-      {/* Submit or Result */}
-      <div className="flex justify-center mt-8">
+      <div className="relative mt-8 flex flex-col items-center">
         {!submitted ? (
-          <button
-            disabled={!isAllDropped}
-            onClick={handleSubmit}
-            className={`px-6 py-2 rounded-md font-semibold ${
-              isAllDropped ? "bg-blue-600 hover:bg-blue-700 text-white" : "bg-gray-300 text-gray-500 cursor-not-allowed"
-            }`}
+          <motion.button
+            disabled={!allPlaced}
+            onClick={() => setSubmitted(true)}
+            whileTap={allPlaced ? { scale: 0.96 } : undefined}
+            className="rounded-full bg-ink px-8 py-3 text-paper transition-opacity disabled:opacity-35"
           >
             Submit
-          </button>
+          </motion.button>
         ) : (
-          <div className="text-center">
-            <p className="text-2xl font-bold mb-4">
-              You scored {calculateScore()} / {data.challenges.length}!
-            </p>
-            <button
-              onClick={handleReset}
-              className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md font-semibold"
-            >
-              Play Again
+          <>
+            {score === challenges.length && <Confetti />}
+            <motion.p className="text-2xl text-ink" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={bouncy}>
+              You matched <CountUp value={score} /> of {challenges.length}
+            </motion.p>
+            <button onClick={reset} className="mt-4 flex items-center gap-2 rounded-full border border-line bg-surface px-6 py-2.5 text-ink hover:bg-raised">
+              <RotateCcw className="h-4 w-4" />
+              Play again
             </button>
-          </div>
+          </>
         )}
       </div>
     </div>

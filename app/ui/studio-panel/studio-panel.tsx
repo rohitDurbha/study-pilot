@@ -6,8 +6,6 @@ import FocusChart from './focus-chart';
 import { useFocusDetection } from '@/app/lib/focus-detection';
 import type { FocusEvent, FocusScore } from '@/app/lib/focus-detection';
 import { Camera, CameraOff } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 
 export interface StudioPanelProps {
   onFocusUpdate?: (focusScore: number) => void;
@@ -86,71 +84,55 @@ export default function StudioPanel({
   };
 
   return (
-    <div className="w-[320px] bg-white dark:bg-gray-900 border-l dark:border-gray-800 flex-shrink-0 h-full overflow-y-auto">
-      <div className="p-4 space-y-4">
-        {/* Camera live feed — always visible */}
-        <div className="relative aspect-video bg-gray-900 rounded-lg overflow-hidden">
-          <video
-            ref={videoRef}
-            autoPlay
-            muted
-            playsInline
-            className={`studio-video w-full h-full object-cover ${!isCameraActive ? 'hidden' : ''}`}
-          />
+    <div className="h-full w-full overflow-y-auto bg-paper">
+      <div className="space-y-4 p-4 pt-14">
+        <section className="overflow-hidden rounded-[1.5rem] border border-line bg-surface" aria-label="Camera">
+          <div className="relative aspect-video bg-night">
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              playsInline
+              className={`studio-video h-full w-full -scale-x-100 object-cover ${!isCameraActive ? 'hidden' : ''}`}
+            />
 
-          {isCameraActive && isCalibrating && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 text-white">
-              <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-full animate-spin mb-3" />
-              <p className="text-sm">Look at the screen naturally...</p>
-              <p className="text-xs opacity-70 mt-1">Calibrating</p>
-            </div>
-          )}
+            {isCameraActive && isCalibrating && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-night/60 text-white">
+                <span className="mb-3 h-10 w-10 animate-spin rounded-full border-[3px] border-white border-t-transparent" />
+                <p className="text-sm">Look at the screen as you normally would</p>
+              </div>
+            )}
 
-          {!isCameraActive && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-900 text-white">
-              <Camera className="w-10 h-10 mb-2 opacity-60" />
-              <p className="text-sm opacity-80">Camera off</p>
-            </div>
-          )}
+            {!isCameraActive && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white">
+                <CameraOff className="h-8 w-8 opacity-70" />
+                <p className="text-sm opacity-80">Camera is off</p>
+              </div>
+            )}
 
-          <div className="absolute top-2 left-2">
             {isCameraActive && (
-              <Badge
-                variant="outline"
-                className={`text-white border-none text-xs ${
-                  isCalibrated ? 'bg-green-600/70' : 'bg-yellow-600/70 animate-pulse'
+              <span
+                className={`absolute left-3 top-3 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${
+                  isCalibrated ? 'bg-mint text-on-sky' : 'bg-sun text-ink'
                 }`}
               >
-                {isCalibrated ? 'Tracking' : 'Calibrating...'}
-              </Badge>
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+                {isCalibrated ? 'Tracking' : 'Calibrating'}
+              </span>
             )}
-          </div>
 
-          <div className="absolute bottom-2 right-2">
-            <Button
-              size="icon"
-              variant="secondary"
-              className="rounded-full bg-black/50 hover:bg-black/70 h-8 w-8"
+            <button
               onClick={handleToggleCamera}
+              aria-label={isCameraActive ? 'Turn camera off' : 'Turn camera on'}
+              className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur transition-colors hover:bg-white/25"
             >
-              {isCameraActive ? (
-                <CameraOff size={14} className="text-white" />
-              ) : (
-                <Camera size={14} className="text-white" />
-              )}
-            </Button>
+              {isCameraActive ? <CameraOff size={16} /> : <Camera size={16} />}
+            </button>
           </div>
-        </div>
+          <p className="px-4 py-3 text-xs text-ink-soft">The camera only runs in your browser. No video leaves this device.</p>
+        </section>
 
-        {/* Focus score */}
-        <FocusDisplay
-          focusScore={focusScore}
-          isCameraActive={isCameraActive}
-          isCalibrated={isCalibrated}
-          signals={signals}
-        />
-
-        {/* Focus chart — real data */}
+        <FocusDisplay focusScore={focusScore} isCameraActive={isCameraActive} isCalibrated={isCalibrated} signals={signals} />
         <FocusChart focusHistory={focusHistory} />
       </div>
     </div>

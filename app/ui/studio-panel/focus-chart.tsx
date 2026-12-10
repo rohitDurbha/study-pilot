@@ -1,156 +1,80 @@
 'use client';
 
-import { Activity, TrendingUp, TrendingDown } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  XAxis,
-  ResponsiveContainer,
-} from 'recharts';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
-  ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from '@/components/ui/chart';
+import { TrendingUp, TrendingDown } from 'lucide-react';
+import { Area, AreaChart, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
 
 interface FocusChartProps {
   focusHistory: { score: number; timestamp: number }[];
 }
 
-const chartConfig = {
-  attention: {
-    label: 'Focus',
-    color: 'hsl(215, 100%, 60%)',
-    icon: Activity,
-  },
-} satisfies ChartConfig;
-
 export default function FocusChart({ focusHistory }: FocusChartProps) {
-  // Convert history to chart data with time labels
   const chartData = focusHistory
-    .filter((_, i) => i % 3 === 0) // Sample every 3rd point to avoid overcrowding
+    .filter((_, i) => i % 3 === 0)
     .map((entry) => ({
-      time: new Date(entry.timestamp).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      attention: entry.score,
+      time: new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      focus: entry.score,
     }));
 
-  // Calculate stats
   const scores = focusHistory.map((h) => h.score);
-  const avgScore =
-    scores.length > 0
-      ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-      : 0;
+  const avg = scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
 
-  // Trend: compare first half to second half
-  let trendPercentage = 0;
-  let isTrendingUp = true;
+  let trend = 0;
   if (scores.length >= 6) {
     const half = Math.floor(scores.length / 2);
-    const firstHalf = scores.slice(0, half);
-    const secondHalf = scores.slice(half);
-    const firstAvg =
-      firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length;
-    const secondAvg =
-      secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length;
-    if (firstAvg > 0) {
-      trendPercentage = Math.round(
-        ((secondAvg - firstAvg) / firstAvg) * 100
-      );
-      isTrendingUp = trendPercentage >= 0;
-    }
+    const first = scores.slice(0, half).reduce((a, b) => a + b, 0) / half;
+    const second = scores.slice(half).reduce((a, b) => a + b, 0) / (scores.length - half);
+    if (first > 0) trend = Math.round(((second - first) / first) * 100);
   }
 
   const hasData = chartData.length > 2;
 
   return (
-    <Card className="shadow-sm">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center gap-2">
-          <Activity className="h-4 w-4" /> Session Focus
-        </CardTitle>
-        <CardDescription className="text-xs">
-          {hasData
-            ? 'Your focus level this session'
-            : 'Focus data will appear once tracking starts'}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="pb-2">
-        {hasData ? (
-          <ChartContainer config={chartConfig} className="h-[120px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={chartData}
-                margin={{ left: 0, right: 0, top: 5, bottom: 5 }}
-              >
-                <CartesianGrid vertical={false} opacity={0.2} />
-                <XAxis
-                  dataKey="time"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={5}
-                  minTickGap={15}
-                  tick={{ fontSize: 10 }}
-                />
-                <ChartTooltip
-                  cursor={false}
-                  content={<ChartTooltipContent hideLabel />}
-                />
-                <Area
-                  dataKey="attention"
-                  type="monotone"
-                  fill="var(--color-attention)"
-                  fillOpacity={0.3}
-                  stroke="var(--color-attention)"
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </ChartContainer>
-        ) : (
-          <div className="h-[120px] flex items-center justify-center text-sm text-gray-400">
-            Start your camera to see focus data
-          </div>
-        )}
-      </CardContent>
-      {hasData && (
-        <CardFooter className="pt-0">
-          <div className="flex w-full items-center justify-between text-xs">
-            <div className="font-medium">Avg: {avgScore}%</div>
-            {scores.length >= 6 && (
-              <div
-                className={`flex items-center gap-1 ${
-                  isTrendingUp ? 'text-green-600' : 'text-amber-600'
-                }`}
-              >
-                {isTrendingUp ? (
-                  <>
-                    Trending up {Math.abs(trendPercentage)}%
-                    <TrendingUp className="h-3 w-3" />
-                  </>
-                ) : (
-                  <>
-                    Trending down {Math.abs(trendPercentage)}%
-                    <TrendingDown className="h-3 w-3" />
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </CardFooter>
+    <section className="rounded-[1.5rem] border border-line bg-surface p-5" aria-label="Focus this session">
+      <div className="flex items-baseline justify-between">
+        <h3 className="text-base text-ink">This session</h3>
+        {hasData && <span className="text-sm text-ink-soft">Average {avg}</span>}
+      </div>
+
+      {hasData ? (
+        <div className="mt-3 h-28">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={chartData} margin={{ left: 0, right: 0, top: 6, bottom: 0 }}>
+              <defs>
+                <linearGradient id="sp-focus-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--sky)" stopOpacity={0.35} />
+                  <stop offset="100%" stopColor="var(--sky)" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <XAxis dataKey="time" hide />
+              <YAxis domain={[0, 100]} hide />
+              <Tooltip
+                cursor={{ stroke: 'var(--line)' }}
+                contentStyle={{
+                  background: 'var(--surface)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 12,
+                  color: 'var(--ink)',
+                  fontFamily: 'var(--font-brodine)',
+                  fontSize: 12,
+                }}
+                formatter={(v) => [`${v}`, 'Focus']}
+              />
+              <Area dataKey="focus" type="monotone" stroke="var(--sky)" strokeWidth={2.5} fill="url(#sp-focus-fill)" animationDuration={600} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <p className="mt-3 flex h-28 items-center justify-center rounded-2xl bg-raised px-4 text-center text-sm text-ink-soft">
+          Your focus line appears after a minute of tracking.
+        </p>
       )}
-    </Card>
+
+      {hasData && scores.length >= 6 && (
+        <p className={`mt-2 flex items-center gap-1.5 text-sm ${trend >= 0 ? 'text-mint' : 'text-coral'}`}>
+          {trend >= 0 ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
+          {trend >= 0 ? `Up ${Math.abs(trend)}% since you started` : `Down ${Math.abs(trend)}% since you started`}
+        </p>
+      )}
+    </section>
   );
 }

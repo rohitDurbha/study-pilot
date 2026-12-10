@@ -4,145 +4,224 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * StudyPilot palette.
+ * paper  #F5F7FC  cool study-desk white
+ * ink    #1E2442  deep navy for text
+ * sky    #5B6CF0  periwinkle, the main action colour
+ * sun    #FFC94D  wins, streaks and highlights
+ * mint   #2FBF8F  correct and mastered
+ * coral  #F2706A  wrong answers and things to review
+ */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
+  --font-sans: var(--font-brodine), ui-rounded, 'Nunito', system-ui, sans-serif;
+  --font-mono: var(--font-brodine), ui-monospace, monospace;
+
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+  --color-sky-ink: var(--sky-ink);
+  --color-on-sky: var(--on-sky);
+  --color-night: var(--night);
+  --color-sun: var(--sun);
+  --color-sun-soft: var(--sun-soft);
+  --color-mint: var(--mint);
+  --color-mint-soft: var(--mint-soft);
+  --color-coral: var(--coral);
+  --color-coral-soft: var(--coral-soft);
+
+  --color-sidebar-ring: var(--ring);
+  --color-sidebar-border: var(--line);
+  --color-sidebar-accent-foreground: var(--ink);
+  --color-sidebar-accent: var(--sky-soft);
+  --color-sidebar-primary-foreground: #ffffff;
+  --color-sidebar-primary: var(--sky);
+  --color-sidebar-foreground: var(--ink);
+  --color-sidebar: var(--surface);
+  --color-chart-5: var(--coral);
+  --color-chart-4: var(--sun);
+  --color-chart-3: var(--mint);
+  --color-chart-2: #9aa6f7;
+  --color-chart-1: var(--sky);
   --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --color-input: var(--line);
+  --color-border: var(--line);
+  --color-destructive: var(--coral);
+  --color-accent-foreground: var(--ink);
+  --color-accent: var(--sky-soft);
+  --color-muted-foreground: var(--ink-soft);
+  --color-muted: var(--raised);
+  --color-secondary-foreground: var(--ink);
+  --color-secondary: var(--raised);
+  --color-primary-foreground: #ffffff;
+  --color-primary: var(--sky);
+  --color-popover-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-card: var(--surface);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 3px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 6px);
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.9rem;
+  --paper: #f5f7fc;
+  --surface: #ffffff;
+  --raised: #eef1fa;
+  --ink: #1e2442;
+  --ink-soft: #5a6185;
+  --ink-faint: #9aa0bd;
+  --line: #e1e5f2;
+  --sky: #5b6cf0;
+  --sky-soft: #e8ebfe;
+  --sky-ink: #3f4fd6;
+  --on-sky: #ffffff;
+  --night: #1e2442;
+  --sun: #ffc94d;
+  --sun-soft: #fff3d1;
+  --mint: #2fbf8f;
+  --mint-soft: #dcf6ec;
+  --coral: #f2706a;
+  --coral-soft: #fde6e4;
+  --ring: #5b6cf0;
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --shadow-soft: 0 1px 2px rgb(30 36 66 / 0.04), 0 8px 24px -12px rgb(30 36 66 / 0.18);
+  --shadow-lift: 0 2px 4px rgb(30 36 66 / 0.05), 0 22px 48px -20px rgb(30 36 66 / 0.35);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --paper: #121629;
+  --surface: #191e36;
+  --raised: #222844;
+  --ink: #eef0fb;
+  --ink-soft: #a9afcf;
+  --ink-faint: #6d7398;
+  --line: #2b3254;
+  --sky: #8190ff;
+  --sky-soft: #262d58;
+  --sky-ink: #aab4ff;
+  --on-sky: #10142b;
+  --night: #0c0f1f;
+  --sun: #ffd166;
+  --sun-soft: #3a3220;
+  --mint: #45d3a2;
+  --mint-soft: #193a33;
+  --coral: #ff8a82;
+  --coral-soft: #3c2328;
+  --ring: #8190ff;
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 26px 56px -20px rgb(0 0 0 / 0.75);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    /* Brodine has one weight, so the browser must not fake a bold one. */
+    font-synthesis-weight: none;
+    -webkit-font-smoothing: antialiased;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    letter-spacing: 0.005em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--sky);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
   }
 }
 
-/* Custom scrollbar for dark mode */
+/* Shared surfaces */
+@layer components {
+  .sp-surface {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-soft);
+  }
+  .sp-dots {
+    background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  .sp-shimmer {
+    background: linear-gradient(90deg, var(--raised) 0%, var(--surface) 50%, var(--raised) 100%);
+    background-size: 200% 100%;
+    animation: sp-shimmer 1.6s ease-in-out infinite;
+  }
+  /* Sun highlighter for bold text in study material */
+  .sp-mark {
+    background: linear-gradient(transparent 58%, var(--sun-soft) 58%);
+    padding: 0 0.12em;
+    border-radius: 2px;
+  }
+}
+
+@keyframes sp-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
-  border-radius: 4px;
+  background: var(--line);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: var(--ink-faint);
+  background-clip: content-box;
 }
-.dark ::-webkit-scrollbar-thumb {
-  background: #374151;
+
+/* React Flow controls follow the theme */
+.react-flow__controls button {
+  background: var(--surface);
+  border-bottom-color: var(--line);
+  fill: var(--ink-soft);
 }
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #4b5563;
+.react-flow__controls button:hover {
+  background: var(--raised);
 }
-.dark ::-webkit-scrollbar-track {
-  background: transparent;
+.react-flow__controls {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+}
+
+/* Mind map nodes are not connectable, so their handles stay out of sight. */
+.react-flow__handle {
+  opacity: 0;
 }

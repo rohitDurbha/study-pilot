@@ -1,12 +1,13 @@
 'use client';
 
-import { FileText, Sun, Moon, CheckCircle, Pencil, Check, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FileText, Sun, Moon, Pencil, Check, X, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import SectionProgressList, { SectionInfo } from './section-progress';
 import KnowledgeGraphMini from './knowledge-graph-mini';
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import type { KnowledgeGraph } from '@/app/lib/api-types';
+import { spring } from '../motion';
 
 export interface SavedSource {
   id: string;
@@ -25,6 +26,58 @@ interface SidebarProps {
   knowledgeGraph?: KnowledgeGraph | null;
 }
 
+function Wordmark() {
+  return (
+    <div className="flex items-center gap-2.5">
+      <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden="true">
+        <rect width="32" height="32" rx="10" fill="var(--sky)" />
+        <path d="M8 21 C 12 21, 13 11, 17 11 S 22 17, 25 11" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="25" cy="11" r="3" fill="var(--sun)" />
+      </svg>
+      <span className="text-xl tracking-tight text-ink">StudyPilot</span>
+    </div>
+  );
+}
+
+function ThemeToggle() {
+  const [isDark, setIsDark] = useState(false);
+
+  useEffect(() => {
+    setIsDark(document.documentElement.classList.contains('dark'));
+  }, []);
+
+  const toggle = () => {
+    const next = !document.documentElement.classList.contains('dark');
+    document.documentElement.classList.toggle('dark', next);
+    setIsDark(next);
+    try {
+      localStorage.setItem('sp-theme', next ? 'dark' : 'light');
+    } catch {
+      /* Storage can be unavailable, and the toggle still works for this visit. */
+    }
+  };
+
+  return (
+    <button
+      onClick={toggle}
+      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-ink-soft transition-colors hover:bg-raised hover:text-ink"
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={isDark ? 'sun' : 'moon'}
+          initial={{ y: 14, opacity: 0, rotate: -40 }}
+          animate={{ y: 0, opacity: 1, rotate: 0 }}
+          exit={{ y: -14, opacity: 0, rotate: 40 }}
+          transition={{ duration: 0.22 }}
+        >
+          {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+        </motion.span>
+      </AnimatePresence>
+    </button>
+  );
+}
+
 export default function Sidebar({
   onAddClick,
   sources = [],
@@ -35,24 +88,8 @@ export default function Sidebar({
   onSectionClick,
   knowledgeGraph,
 }: SidebarProps) {
-  const [isDark, setIsDark] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-
-  useEffect(() => {
-    setIsDark(document.documentElement.classList.contains('dark'));
-  }, []);
-
-  const toggleTheme = () => {
-    const html = document.documentElement;
-    if (html.classList.contains('dark')) {
-      html.classList.remove('dark');
-      setIsDark(false);
-    } else {
-      html.classList.add('dark');
-      setIsDark(true);
-    }
-  };
 
   const startRename = (source: SavedSource) => {
     setEditingId(source.id);
@@ -71,102 +108,98 @@ export default function Sidebar({
         body: JSON.stringify({ name: editName.trim() }),
       });
       onSourceRenamed?.(id, editName.trim());
-    } catch { /* ignore */ }
+    } catch { /* The old name stays when the rename does not reach the server. */ }
     setEditingId(null);
   };
 
   return (
-    <div className="w-1/5 min-w-[220px] p-4 border-r bg-white dark:bg-gray-900 dark:border-gray-800 flex flex-col h-full overflow-y-auto">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-lg font-semibold dark:text-gray-100">StudyBuddy</h1>
-        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={toggleTheme}>
-          {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </Button>
+    <aside className="flex h-full w-full flex-col overflow-y-auto bg-surface px-5 pb-6 pt-5">
+      <div className="flex items-center justify-between">
+        <Wordmark />
+        <ThemeToggle />
       </div>
 
-      <Button
-        variant="outline"
-        className="w-full mb-4 border-blue-500 bg-blue-100 dark:bg-blue-900/30 text-blue-500 hover:bg-blue-200 dark:hover:bg-blue-900/50"
+      <motion.button
         onClick={onAddClick}
+        whileHover={{ y: -1 }}
+        whileTap={{ scale: 0.97 }}
+        transition={spring}
+        className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-sky px-4 py-3 text-base text-on-sky shadow-[0_10px_24px_-12px_var(--sky)]"
       >
-        + Add Source
-      </Button>
+        <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />
+        Add material
+      </motion.button>
 
-      {/* Sources */}
       {sources.length > 0 && (
-        <div className="mb-4">
-          <h3 className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">Materials</h3>
-          <div className="space-y-1">
+        <section className="mt-7" aria-label="Your materials">
+          <h3 className="text-base text-ink">Your materials</h3>
+          <ul className="mt-2 space-y-0.5">
             {sources.map((source) => (
-              <div key={source.id} className="group">
+              <li key={source.id} className="group">
                 {editingId === source.id ? (
-                  <div className="flex items-center gap-1 px-2 py-1">
+                  <div className="flex items-center gap-1 rounded-xl bg-raised px-2 py-1.5">
                     <input
                       autoFocus
+                      aria-label="New name"
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') confirmRename(source.id);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="flex-1 text-xs px-1.5 py-1 border dark:border-gray-600 rounded bg-white dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1 text-sm text-ink focus:border-sky focus:outline-none"
                     />
-                    <button onClick={() => confirmRename(source.id)} className="p-0.5 text-green-500 hover:text-green-400">
-                      <Check className="h-3 w-3" />
+                    <button onClick={() => confirmRename(source.id)} aria-label="Save name" className="rounded-md p-1 text-mint hover:bg-surface">
+                      <Check className="h-4 w-4" />
                     </button>
-                    <button onClick={() => setEditingId(null)} className="p-0.5 text-gray-400 hover:text-gray-300">
-                      <X className="h-3 w-3" />
+                    <button onClick={() => setEditingId(null)} aria-label="Cancel rename" className="rounded-md p-1 text-ink-faint hover:bg-surface">
+                      <X className="h-4 w-4" />
                     </button>
                   </div>
                 ) : (
                   <div
-                    onClick={() => onSourceClick?.(source.id)}
-                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left transition text-sm cursor-pointer ${
-                      source.isActive
-                        ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
-                        : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400'
+                    className={`relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${
+                      source.isActive ? 'text-ink' : 'text-ink-soft hover:bg-raised/70 hover:text-ink'
                     }`}
                   >
-                    <FileText className={`h-3.5 w-3.5 flex-shrink-0 ${source.isActive ? 'text-blue-500' : 'text-gray-400'}`} />
-                    <span className="truncate text-xs flex-1">{source.filename.replace(/\.[^.]+$/, '')}</span>
-                    {source.isActive && <CheckCircle className="h-3 w-3 text-blue-500 flex-shrink-0" />}
-                    <span
-                      onClick={(e) => { e.stopPropagation(); startRename(source); }}
-                      className="hidden group-hover:inline-block p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 flex-shrink-0 cursor-pointer"
+                    {source.isActive && (
+                      <motion.span layoutId="sp-active-source" className="absolute inset-0 rounded-xl bg-raised" transition={spring} />
+                    )}
+                    <button
+                      onClick={() => onSourceClick?.(source.id)}
+                      className="relative flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
-                      <Pencil className="h-3 w-3" />
-                    </span>
+                      <FileText className={`h-4 w-4 flex-shrink-0 ${source.isActive ? 'text-sky' : 'text-ink-faint'}`} />
+                      <span className="truncate">{source.filename.replace(/\.[^.]+$/, '')}</span>
+                    </button>
+                    <button
+                      onClick={() => startRename(source)}
+                      aria-label={`Rename ${source.filename}`}
+                      className="relative flex-shrink-0 rounded-md p-1 text-ink-faint opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 )}
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
 
-      {/* Section progress */}
       {sections.length > 0 && onSectionClick && (
-        <SectionProgressList
-          sections={sections}
-          currentSectionId={currentSectionId}
-          onSectionClick={onSectionClick}
-        />
+        <SectionProgressList sections={sections} currentSectionId={currentSectionId} onSectionClick={onSectionClick} />
       )}
 
-      {/* Knowledge graph */}
       {knowledgeGraph?.concepts && sections.length > 0 && (
-        <KnowledgeGraphMini
-          concepts={knowledgeGraph.concepts}
-          sections={sections}
-        />
+        <KnowledgeGraphMini concepts={knowledgeGraph.concepts} sections={sections} />
       )}
 
       {sources.length === 0 && sections.length === 0 && (
-        <div className="mt-6 text-center text-gray-400 dark:text-gray-500 text-sm flex-1">
-          <p>No sources yet</p>
-          <p className="mt-2 text-xs">Upload a PDF to get started</p>
+        <div className="mt-8 rounded-2xl border border-dashed border-line p-5 text-sm text-ink-soft">
+          Your notes, PDFs and study path will show up here once you add something.
         </div>
       )}
-    </div>
+    </aside>
   );
 }

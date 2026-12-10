@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { BookOpen, Network, Layers, CircleHelp, Puzzle } from 'lucide-react';
 import TextContent from './content/text-content';
 import DefaultDisplay from './default-display';
 import FlipCardContent from './content/flip-card-content';
@@ -8,8 +10,8 @@ import QuizContent from './content/quiz-content';
 import MiniGameContent from './content/mini-game-content';
 import MindmapContent from './content/mindmap-content';
 import { Spinner } from '../dashboard/redirect';
-import { BookOpen, Brain, CreditCard, HelpCircle, Gamepad2 } from 'lucide-react';
 import type { ContentData } from '@/app/lib/api-types';
+import { spring, swap } from '../motion';
 
 interface MainDisplayProps {
   isLoading?: boolean;
@@ -21,12 +23,26 @@ interface MainDisplayProps {
 }
 
 const CONTENT_TABS = [
-  { type: 'text', label: 'Reading', icon: BookOpen },
-  { type: 'flipcard', label: 'Flashcards', icon: CreditCard },
-  { type: 'quiz', label: 'Quiz', icon: HelpCircle },
-  { type: 'mindmap', label: 'Mind Map', icon: Brain },
-  { type: 'mini-game', label: 'Game', icon: Gamepad2 },
+  { type: 'text', label: 'Reading', icon: BookOpen, waiting: 'Opening the section' },
+  { type: 'flipcard', label: 'Flashcards', icon: Layers, waiting: 'Making your flashcards' },
+  { type: 'quiz', label: 'Quiz', icon: CircleHelp, waiting: 'Writing your quiz questions' },
+  { type: 'mindmap', label: 'Mind Map', icon: Network, waiting: 'Drawing the mind map' },
+  { type: 'mini-game', label: 'Game', icon: Puzzle, waiting: 'Setting up a matching game' },
 ];
+
+function Waiting({ message }: { message: string }) {
+  return (
+    <div className="flex h-full min-h-[50vh] w-full flex-col items-center justify-center gap-5">
+      <Spinner label={message} />
+      <p className="text-base text-ink-soft">{message}</p>
+      <div className="mt-2 w-full max-w-md space-y-2.5" aria-hidden="true">
+        <div className="sp-shimmer h-3 w-full rounded-full" />
+        <div className="sp-shimmer h-3 w-5/6 rounded-full" />
+        <div className="sp-shimmer h-3 w-2/3 rounded-full" />
+      </div>
+    </div>
+  );
+}
 
 export default function MainDisplay({
   isLoading = false,
@@ -39,9 +55,7 @@ export default function MainDisplay({
   const [activeTab, setActiveTab] = useState<string>('text');
 
   useEffect(() => {
-    if (contentData?.type) {
-      setActiveTab(contentData.type);
-    }
+    if (contentData?.type) setActiveTab(contentData.type);
   }, [contentData]);
 
   const handleTabClick = (type: string) => {
@@ -50,10 +64,7 @@ export default function MainDisplay({
   };
 
   const renderContent = () => {
-    if (!contentData) {
-      return <DefaultDisplay onUpload={onUpload} />;
-    }
-
+    if (!contentData) return <DefaultDisplay onUpload={onUpload} />;
     switch (contentData.type) {
       case 'text':
         return <TextContent data={contentData.data} onSectionDone={onSectionDone} />;
@@ -68,52 +79,53 @@ export default function MainDisplay({
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex flex-col bg-white dark:bg-gray-900 p-6 overflow-hidden">
-        <div className="flex-1 overflow-y-auto rounded-lg p-8 bg-gray-50 dark:bg-gray-800 flex flex-col items-center justify-center">
-          <Spinner />
-          <p className="text-gray-500 dark:text-gray-400 mt-4 text-sm">
-            Generating content...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const waitingMessage = contentData
+    ? CONTENT_TABS.find((t) => t.type === activeTab)?.waiting ?? 'Working on it'
+    : 'Reading your material and building a study path';
+
+  // Each piece of content gets its own key, so a fresh quiz animates in even
+  // when the previous view was also a quiz.
+  const contentKey = isLoading
+    ? `loading-${activeTab}`
+    : contentData
+    ? `${contentData.type}-${'title' in contentData.data ? contentData.data.title : ''}`
+    : 'empty';
 
   return (
-    <div className="flex-1 flex flex-col bg-white dark:bg-gray-900 overflow-hidden">
-      {/* Content type tabs — only show when content is loaded */}
+    <div className="flex min-h-0 flex-1 flex-col">
       {contentData && (
-        <div className="px-6 pt-4 pb-0">
-          <div className="flex items-center gap-1 border-b dark:border-gray-700">
-            {CONTENT_TABS.map(tab => {
+        <nav className="flex justify-center px-4 pt-5" aria-label="Study modes">
+          <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-surface p-1 shadow-[var(--shadow-soft)]">
+            {CONTENT_TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.type;
               return (
                 <button
                   key={tab.type}
                   onClick={() => handleTabClick(tab.type)}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors ${
-                    isActive
-                      ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
-                      : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  aria-pressed={isActive}
+                  className={`relative flex flex-shrink-0 items-center gap-2 rounded-full px-4 py-2 text-[0.95rem] transition-colors ${
+                    isActive ? 'text-paper' : 'text-ink-soft hover:text-ink'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
+                  {isActive && (
+                    <motion.span layoutId="sp-tab-pill" className="absolute inset-0 rounded-full bg-ink" transition={spring} />
+                  )}
+                  <Icon className="relative h-4 w-4" aria-hidden="true" />
+                  <span className="relative">{tab.label}</span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </nav>
       )}
 
-      {/* Content area */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="h-full rounded-lg bg-white dark:bg-gray-900 flex items-center justify-center">
-          {renderContent()}
-        </div>
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={contentKey} className="flex min-h-full w-full justify-center px-4 pb-28 pt-6 sm:px-8" {...swap}>
+            {isLoading ? <Waiting message={waitingMessage} /> : renderContent()}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );
