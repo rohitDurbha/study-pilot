@@ -210,6 +210,8 @@ def answer_clean_up(path, method):
         return 200, {}, LISTED
     if path.startswith("/api/documents/") and method == "DELETE":
         return 200, {}, {"deleted": True}
+    if path == "/api/documents/doc-old/restore" and method == "POST":
+        return 410, {}, {"error": "This material was deleted", "reason": "deleted"}
     return None
 
 
@@ -312,11 +314,11 @@ def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, 
             return 200, {}, chat
         if path == "/api/sessions/session-1/end":
             return 200, {}, {"session_id": "session-1"}
-        if path.startswith("/api/documents/") and path.endswith("/restore"):
-            return restore if restore is not None else (200, {}, {"restored": True, "sections": len(body["sections"])})
         cleaned = answer_clean_up(path, method)
         if cleaned:
             return cleaned
+        if path.startswith("/api/documents/") and path.endswith("/restore"):
+            return restore if restore is not None else (200, {}, {"restored": True, "sections": len(body["sections"])})
         return 404, {}, None
 
     request.calls = calls
@@ -332,9 +334,10 @@ def test_study_check_walks_every_format_and_the_agent(capsys):
     assert live_check.study(env, request=request, post_file=post_file, sleep=pauses.append) == 0
     paths = [url.split("/backend", 1)[1] for method, url, _ in request.calls]
     # The check ends by listing documents and deleting every copy of its note.
-    assert paths[-3:] == ["/api/documents", "/api/documents/doc-old", "/api/documents/doc-1"]
-    assert [m for m, _, _ in request.calls][-2:] == ["DELETE", "DELETE"]
-    paths = paths[:-3]
+    assert paths[-4:] == ["/api/documents", "/api/documents/doc-old", "/api/documents/doc-1", "/api/documents/doc-old/restore"]
+    assert [m for m, _, _ in request.calls][-3:] == ["DELETE", "DELETE", "POST"]
+    assert request.calls[-1][1].endswith("/api/documents/doc-old/restore")
+    paths = paths[:-4]
     assert paths[-7:-1] == [
         "/generate-flashcards", "/generate-quiz", "/generate-mindmap", "/generate-mini-game",
         "/api/agent/chat", "/api/sessions/session-1/end",
@@ -442,3 +445,25 @@ def test_study_check_fails_when_a_restore_is_refused(capsys):
 
     assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
     assert "a lost document cannot come back" in capsys.readouterr().out
+
+
+def test_clean_up_fails_when_a_deleted_note_can_be_restored(capsys):
+    def request(url, method="GET", headers=None, timeout=60, body=None):
+        path = url.split("/backend", 1)[1]
+        if path.endswith("/restore"):
+            return 200, {}, {"id": "doc-old", "restored": True}
+        return answer_clean_up(path, method) or (404, {}, None)
+
+    problems = live_check.clean_up("https://site/backend", request=request)
+    assert len(problems) == 1 and "could bring it back" in problems[0]
+
+
+def test_clean_up_with_no_notes_does_not_try_a_restore():
+    calls = []
+
+    def request(url, method="GET", headers=None, timeout=60, body=None):
+        calls.append((method, url))
+        return 200, {}, {"documents": []}
+
+    assert live_check.clean_up("https://site/backend", request=request) == []
+    assert calls == [("GET", "https://site/backend/api/documents")]

@@ -500,7 +500,18 @@ def clean_up(base, request=http_request) -> list[str]:
         if status not in (200, 404):
             problems.append(f"DELETE /api/documents/{doc_id} answered {status} with {str(reply)[:200]}")
     print(f"Deleted {len(notes) - len(problems)} of {len(notes)} copies of {UPLOAD_NAME}")
+    if notes and not problems:
+        problems += deleted_stays_deleted(base, notes[0], request=request)
     return problems
+
+
+def deleted_stays_deleted(base, doc_id, request=http_request) -> list[str]:
+    """A browser that still holds a copy of a deleted note must not bring it back."""
+    status, _, reply = request(f"{base}/api/documents/{doc_id}/restore", method="POST", body={"sections": []})
+    print(f"POST /api/documents/{{id}}/restore for a deleted note answered {status}")
+    if status != 410 or (reply or {}).get("reason") != "deleted":
+        return [f"Restoring the deleted {doc_id} answered {status} with {str(reply)[:200]}, so another browser could bring it back"]
+    return []
 
 
 def report(problems, success) -> int:

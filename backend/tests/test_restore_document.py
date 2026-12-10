@@ -138,3 +138,50 @@ def test_a_payload_that_does_not_match_an_upload_answers_400(client, db_session,
 
 def test_a_restore_without_a_json_body_answers_400(client, db_session):
     assert client.post(f"/api/documents/{DOC_ID}/restore", data="x").status_code == 400
+
+
+def test_a_deleted_document_is_not_restored_from_another_browser(client, db_session, indexed):
+    client.post(f"/api/documents/{DOC_ID}/restore", json=payload())
+    assert client.delete(f"/api/documents/{DOC_ID}").status_code == 200
+    indexed.clear()
+
+    resp = client.post(f"/api/documents/{DOC_ID}/restore", json=payload())
+    assert resp.status_code == 410
+    assert resp.get_json()["reason"] == "deleted"
+    assert client.get("/api/documents").get_json()["documents"] == []
+    assert client.get(f"/api/sections/{DOC_ID}").get_json()["sections"] == []
+    assert indexed == []
+
+
+def test_deleting_a_document_the_backend_lost_still_stops_its_restore(client, db_session, indexed):
+    # Before durable storage a document could exist only in browser copies,
+    # so deleting it answers 404 but must still keep other copies out.
+    assert client.delete(f"/api/documents/{DOC_ID}").status_code == 404
+
+    resp = client.post(f"/api/documents/{DOC_ID}/restore", json=payload())
+    assert resp.status_code == 410
+    assert client.get("/api/documents").get_json()["documents"] == []
+
+
+def test_the_deleted_answer_needs_no_valid_copy(client, db_session, indexed):
+    client.delete(f"/api/documents/{DOC_ID}")
+    assert client.post(f"/api/documents/{DOC_ID}/restore", json={"sections": []}).status_code == 410
+
+
+def test_deleting_twice_keeps_one_record(client, db_session, indexed):
+    client.delete(f"/api/documents/{DOC_ID}")
+    client.delete(f"/api/documents/{DOC_ID}")
+    db = db_session()
+    try:
+        assert db.query(database.DeletedDocument).count() == 1
+    finally:
+        db.close()
+
+
+def test_ids_that_are_not_document_ids_are_not_recorded(client, db_session, indexed):
+    assert client.delete("/api/documents/latest-junk").status_code == 404
+    db = db_session()
+    try:
+        assert db.query(database.DeletedDocument).count() == 0
+    finally:
+        db.close()

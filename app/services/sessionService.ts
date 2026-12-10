@@ -2,7 +2,13 @@
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import type { DocumentListItem, KnowledgeGraph, StudySection } from '@/app/lib/api-types';
-import { restorePayload, type CachedDocument } from '@/app/lib/document-cache';
+import {
+  browserStore,
+  forgetDocument,
+  restorePayload,
+  type CachedDocument,
+  type KeyValueStore,
+} from '@/app/lib/document-cache';
 
 export async function getSections(documentId: string): Promise<{ sections: StudySection[] }> {
   const res = await fetch(`${BACKEND_API_URL}/api/sections/${documentId}`);
@@ -26,13 +32,31 @@ export async function listDocuments(): Promise<{ documents: DocumentListItem[] }
   return res.json();
 }
 
-/** Store a document again from the browser's copy when the backend has lost it. */
-export async function restoreDocument(doc: CachedDocument): Promise<{ id: string; restored: boolean }> {
+export interface RestoreResult {
+  id: string;
+  restored: boolean;
+  /** True when the material was deleted, so the browser's copy is dropped. */
+  deleted?: boolean;
+}
+
+/**
+ * Store a document again from the browser's copy when the backend has lost it.
+ * A material deleted elsewhere answers 410, and its copy is dropped here so
+ * this browser stops offering it.
+ */
+export async function restoreDocument(
+  doc: CachedDocument,
+  store: KeyValueStore | null = browserStore(),
+): Promise<RestoreResult> {
   const res = await fetch(`${BACKEND_API_URL}/api/documents/${doc.id}/restore`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(restorePayload(doc)),
   });
+  if (res.status === 410) {
+    forgetDocument(store, doc.id);
+    return { id: doc.id, restored: false, deleted: true };
+  }
   if (!res.ok) throw new Error('Failed to restore document');
   return res.json();
 }

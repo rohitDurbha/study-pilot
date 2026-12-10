@@ -90,18 +90,33 @@ def restore_problem(doc_id, data):
     return None
 
 
+def was_deleted(doc_id) -> bool:
+    db = database.SessionLocal()
+    try:
+        return db.get(database.DeletedDocument, doc_id) is not None
+    finally:
+        db.close()
+
+
 @documents_bp.route("/api/documents/<doc_id>/restore", methods=["POST"])
 def restore_document(doc_id):
     """Store a document again from the copy the dashboard kept after upload.
 
-    Until durable storage is set up, each serverless instance keeps its own
-    SQLite file, so a document uploaded on one instance is missing on the
-    next. The dashboard keeps the upload reply in the browser and sends it
-    back here when the backend no longer knows the document. Nothing is
-    generated, so this spends no model quota. A document that is already
-    stored is left untouched.
+    Without durable storage each serverless instance keeps its own SQLite
+    file, so a document uploaded on one instance is missing on the next, and
+    documents uploaded before Turso was set up only survive in the browsers
+    that hold a copy. The dashboard sends that copy back here when the backend
+    no longer knows the document. Nothing is generated, so this spends no
+    model quota. A document that is already stored is left untouched, and one
+    a student deleted answers 410 so its copy is dropped instead.
     """
     data = json_body()
+    if DOC_ID_PATTERN.match(doc_id) and was_deleted(doc_id):
+        return jsonify({
+            "error": "This material was deleted, so it is not restored",
+            "reason": "deleted",
+            "id": doc_id,
+        }), 410
     problem = restore_problem(doc_id, data)
     if problem:
         return jsonify({"error": problem, "reason": "invalid_restore"}), 400
@@ -246,10 +261,15 @@ def delete_document(doc_id):
     """Delete a document and everything stored for it.
 
     Rows are removed children first, because libsql (Turso) checks foreign
-    keys and refuses to drop a parent that still has rows pointing at it.
+    keys and refuses to drop a parent that still has rows pointing at it. The
+    id is remembered, even for a document this backend no longer holds, so a
+    copy kept in another browser cannot restore it later.
     """
     db = database.SessionLocal()
     try:
+        if DOC_ID_PATTERN.match(doc_id) and db.get(database.DeletedDocument, doc_id) is None:
+            db.add(database.DeletedDocument(id=doc_id))
+            db.commit()
         if not db.query(Document).filter(Document.id == doc_id).first():
             return jsonify({"error": "Document not found"}), 404
 

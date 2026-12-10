@@ -320,5 +320,20 @@ class ChunkEmbedding(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class DeletedDocument(Base):
+    """The id of a document a student deleted.
+
+    The dashboard keeps a copy of each upload in the browser and sends it back
+    to /restore when the backend no longer lists the document. With durable
+    storage that would bring a deleted material back from any other browser
+    that still holds a copy, so restore refuses the ids kept here.
+    """
+
+    __tablename__ = "deleted_documents"
+
+    id = Column(String, primary_key=True)
+    deleted_at = Column(DateTime, default=datetime.utcnow)
+
+
 # Create all tables
 Base.metadata.create_all(engine)

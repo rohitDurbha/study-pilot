@@ -51,7 +51,8 @@ import {
 /**
  * Run a call for a document, and when it fails because this backend instance
  * no longer has the document, store it again from the browser's copy and try
- * once more. Until durable storage is set up each instance keeps its own data.
+ * once more. Without durable storage each instance keeps its own data. A
+ * material deleted elsewhere is not stored again, so the first error stands.
  */
 async function withStoredDocument<T>(docId: string, call: () => Promise<T>): Promise<T> {
   try {
@@ -59,7 +60,7 @@ async function withStoredDocument<T>(docId: string, call: () => Promise<T>): Pro
   } catch (err) {
     const cached = cachedDocument(browserStore(), docId);
     if (!cached) throw err;
-    await restoreDocument(cached);
+    if ((await restoreDocument(cached)).deleted) throw err;
     return call();
   }
 }
