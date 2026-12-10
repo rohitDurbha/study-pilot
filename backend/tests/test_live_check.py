@@ -101,6 +101,30 @@ def test_site_check_reports_speech_that_fails_or_comes_back_empty(capsys):
     assert "no audio" in capsys.readouterr().out
 
 
+def test_http_request_keeps_the_json_of_an_error_answer(monkeypatch):
+    import io
+
+    def urlopen(req, timeout):
+        raise live_check.urllib.error.HTTPError(
+            req.full_url, 410, "Gone", {"Content-Type": "application/json"},
+            io.BytesIO(b'{"reason": "deleted"}'),
+        )
+
+    monkeypatch.setattr(live_check.urllib.request, "urlopen", urlopen)
+    status, _, body = live_check.http_request("https://x/api/documents/d/restore", method="POST", body={})
+    assert (status, body) == (410, {"reason": "deleted"})
+
+
+def test_http_request_returns_no_body_for_an_error_that_is_not_json(monkeypatch):
+    import io
+
+    def urlopen(req, timeout):
+        raise live_check.urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, io.BytesIO(b"<html>"))
+
+    monkeypatch.setattr(live_check.urllib.request, "urlopen", urlopen)
+    assert live_check.http_request("https://x/health")[::2] == (502, None)
+
+
 def test_http_request_sends_a_json_body(monkeypatch):
     seen = {}
 

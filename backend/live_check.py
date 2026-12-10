@@ -57,7 +57,12 @@ def http_request(url, method="GET", headers=None, timeout=60, body=None):
             body = resp.read().decode("utf-8", "replace")
             status, resp_headers = resp.status, dict(resp.headers)
     except urllib.error.HTTPError as exc:
-        return exc.code, dict(exc.headers or {}), None
+        # Error answers carry the backend's reason, which the checks report.
+        status, resp_headers = exc.code, dict(exc.headers or {})
+        try:
+            body = exc.read().decode("utf-8", "replace")
+        except (OSError, ValueError):
+            body = ""
     except (urllib.error.URLError, TimeoutError, ConnectionError):
         return None, {}, None
     try:
