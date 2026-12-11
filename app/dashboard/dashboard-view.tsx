@@ -13,6 +13,7 @@ import MainDisplay from '@/app/ui/main-display/main-display';
 import AgentCard from '@/app/ui/agent/agent-card';
 import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
+import SessionReport from '@/app/ui/session/session-report';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
 import { BackendError } from '@/app/services/backend-error';
 import { sendFile, UploadError } from '@/app/services/send-file';
@@ -31,7 +32,9 @@ import {
   updateSectionProgress,
   restoreDocument,
   deleteDocument,
+  sessionTransport,
 } from '@/app/services/sessionService';
+import { SessionRecorder, type SessionSummary } from '@/app/lib/session-recorder';
 import {
   browserStore,
   cachedDocument,
@@ -160,6 +163,32 @@ export default function Dashboard() {
     setDocumentIdState(id);
   }, []);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const recorderRef = useRef<SessionRecorder | null>(null);
+  if (!recorderRef.current) recorderRef.current = new SessionRecorder(sessionTransport);
+  const sessionDocRef = useRef<string | null>(null);
+
+  /**
+   * End the running study session (its report is kept on the backend) and
+   * start one for this document. A slower reply for a document the student
+   * has already left is ended straight away instead of being recorded.
+   */
+  const openSession = useCallback((docId: string | null) => {
+    const recorder = recorderRef.current!;
+    void recorder.finish();
+    sessionDocRef.current = docId;
+    setSessionId(null);
+    if (!docId) return;
+    startSession(docId)
+      .then((r) => {
+        if (sessionDocRef.current !== docId) {
+          void sessionTransport.end(r.id).catch(() => {});
+          return;
+        }
+        recorder.start(r.id, 'text');
+        setSessionId(r.id);
+      })
+      .catch(() => {});
+  }, []);
   const [currentContentType, setCurrentContentType] = useState('text');
   const [focusScore, setFocusScore] = useState(0);
 
@@ -178,13 +207,36 @@ export default function Dashboard() {
 
     tracker.on((state) => {
       // Tab hidden = treat as absence
-      if (!state.isTabVisible && !isAbsent) {
+      if (!state.isTabVisible) {
         setIsAbsent(true);
+        recorderRef.current?.awayStart();
       }
     });
 
-    return () => tracker.stop();
+    // Send waiting readings every minute and when the tab is hidden, and end
+    // the session when the page closes, so nothing is left open.
+    const recorder = recorderRef.current!;
+    const flushTimer = setInterval(() => void recorder.flush(), 60_000);
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') void recorder.flush(true);
+      // The time away counts once the student is back on the page.
+      else recorder.awayEnd();
+    };
+    const onPageHide = () => void recorder.finish(true);
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      tracker.stop();
+      clearInterval(flushTimer);
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', onPageHide);
+    };
   }, []);
+
+  useEffect(() => {
+    recorderRef.current?.noteContentType(currentContentType);
+  }, [currentContentType]);
 
   // Load a document's sections from DB
   const loadDocument = useCallback(async (docId: string) => {
@@ -215,8 +267,7 @@ export default function Dashboard() {
         if (kgData.knowledge_graph) setKnowledgeGraph(kgData.knowledge_graph);
       } catch { /* KG is optional */ }
 
-      // Create session
-      startSession(docId).then(r => setSessionId(r.id)).catch(() => {});
+      openSession(docId);
 
       // Get agent welcome
       const welcome = await agentWelcome(docId);
@@ -234,7 +285,7 @@ export default function Dashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [openSession]);
 
   // Auto-restore last document on mount
   const hasRestored = useRef(false);
@@ -320,8 +371,7 @@ export default function Dashboard() {
         setContentLoaded(true);
         setShowStudio(true);
 
-        // Create session
-        startSession(docId).then(r => setSessionId(r.id)).catch(() => {});
+        openSession(docId);
 
         // Agent welcome
         const welcome = await agentWelcome(docId);
@@ -348,7 +398,7 @@ export default function Dashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [loadSection, setDocumentId]);
+  }, [loadSection, setDocumentId, openSession]);
 
   // Handle content type switch (from tabs)
   const handleContentTypeRequest = useCallback(async (type: string) => {
@@ -392,7 +442,7 @@ export default function Dashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [currentSectionId, documentId]);
+  }, [currentSectionId, documentId, currentContentType]);
 
   // Handle quiz completion → update section progress
   const handleQuizComplete = useCallback((score: number, total: number) => {
@@ -477,6 +527,7 @@ export default function Dashboard() {
   // Focus tracking — detect sustained low focus
   const handleFocusUpdate = useCallback((score: number) => {
     setFocusScore(score);
+    recorderRef.current?.noteFocus(score, currentSectionId);
 
     if (!contentLoaded || !documentId || !currentSectionId) return;
 
@@ -537,11 +588,15 @@ export default function Dashboard() {
 
   // Delete a material. The browser copy goes too, or the next visit would restore it.
   const handleSourceDelete = useCallback(async (id: string) => {
+    // End the open session first, so its last readings never reach a
+    // material that is being deleted.
+    if (id === documentIdRef.current) await recorderRef.current?.finish();
     try {
       await deleteDocument(id);
     } catch (err) {
       console.error('Delete failed:', err);
       setAgentMessage({ message: 'That material could not be deleted just now. Please try again in a moment.', buttons: [] });
+      if (id === documentIdRef.current) openSession(id);
       return;
     }
     forgetDocument(browserStore(), id);
@@ -563,13 +618,17 @@ export default function Dashboard() {
     setCurrentData(null);
     setKnowledgeGraph(null);
     setContentLoaded(false);
-    setSessionId(null);
-  }, [sources, loadDocument, setDocumentId]);
+    openSession(null);
+  }, [sources, loadDocument, setDocumentId, openSession]);
 
   // Absence
-  const handleAbsenceStart = useCallback(() => setIsAbsent(true), []);
+  const handleAbsenceStart = useCallback(() => {
+    setIsAbsent(true);
+    recorderRef.current?.awayStart();
+  }, []);
   const handleAbsenceEnd = useCallback(() => {
     setIsAbsent(false);
+    recorderRef.current?.awayEnd();
     if (documentId && currentSectionId) {
       agentDistractionReturn(documentId, currentSectionId, currentSectionTitle)
         .then(action => setAgentMessage({ message: action.message, buttons: action.buttons || [] }))
@@ -594,6 +653,28 @@ export default function Dashboard() {
       }
     }
   }, [handleContentTypeRequest, currentSectionId, loadSection]);
+
+  // End session: send the last readings, end it and show the report. Closing
+  // the report starts a fresh session on the same material.
+  const [sessionReport, setSessionReport] = useState<SessionSummary | null>(null);
+  const [endingSession, setEndingSession] = useState(false);
+  const handleEndSession = useCallback(async () => {
+    setEndingSession(true);
+    sessionDocRef.current = null;
+    setSessionId(null);
+    const report = await recorderRef.current!.finish();
+    setEndingSession(false);
+    if (report) {
+      setSessionReport(report);
+    } else {
+      setAgentMessage({ message: 'The session report could not be loaded just now. Your progress is saved.', buttons: [] });
+      openSession(documentIdRef.current);
+    }
+  }, [openSession]);
+  const closeSessionReport = useCallback(() => {
+    setSessionReport(null);
+    openSession(documentIdRef.current);
+  }, [openSession]);
 
   // Section click in sidebar
   const handleSectionClick = useCallback((sectionId: string) => {
@@ -634,6 +715,8 @@ export default function Dashboard() {
           currentSectionId={currentSectionId}
           onSectionClick={(id) => { closeRail(); handleSectionClick(id); }}
           knowledgeGraph={knowledgeGraph}
+          onEndSession={sessionId || endingSession ? () => { closeRail(); void handleEndSession(); } : undefined}
+          endingSession={endingSession}
         />
       </div>
 
@@ -681,10 +764,10 @@ export default function Dashboard() {
             >
               <span>Still with us?</span>
               <div className="flex gap-2">
-                <button onClick={() => setIsAbsent(false)} className="rounded-full bg-paper/15 px-4 py-2 text-sm hover:bg-paper/25">
+                <button onClick={() => { setIsAbsent(false); recorderRef.current?.awayEnd(); }} className="rounded-full bg-paper/15 px-4 py-2 text-sm hover:bg-paper/25">
                   I&apos;m here
                 </button>
-                <button onClick={() => { setIsAbsent(false); setIsOnBreak(true); }} className="rounded-full bg-sun px-4 py-2 text-sm text-ink">
+                <button onClick={() => { setIsAbsent(false); recorderRef.current?.awayEnd(); setIsOnBreak(true); }} className="rounded-full bg-sun px-4 py-2 text-sm text-ink">
                   Take a break
                 </button>
               </div>
@@ -748,6 +831,10 @@ export default function Dashboard() {
           </AnimatePresence>
         </>
       )}
+
+      <AnimatePresence>
+        {sessionReport && <SessionReport report={sessionReport} onClose={closeSessionReport} />}
+      </AnimatePresence>
 
       <AnimatePresence>
         {showModal && <UploadSourcesModal onClose={() => setShowModal(false)} handleFileUpload={handleFileUpload} />}

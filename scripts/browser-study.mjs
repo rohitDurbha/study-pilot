@@ -1,7 +1,7 @@
 // Walks a student's path through the dashboard in headless Chromium: upload a
 // note through the upload dialog, open every study tab, move to the next
 // section, ask the assistant a question, then upload a second note and read
-// it. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
+// it, and end the study session and check its report. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
 // on a tab that never draws its content. The HTTP study check in
 // backend/live_check.py calls the same routes but cannot see what the
 // dashboard sends, and the first walk found that a second upload failed and
@@ -62,6 +62,12 @@ export function studyProblems({ site, backend, pageErrors, responses, failedRequ
     if (isOurs(url, site, backend)) problems.push(`${url} failed: ${error}`);
   }
   return problems;
+}
+
+/** True when the session report's text counts this many mode switches. */
+export function reportShowsSwitches(text, count) {
+  const match = /(\d+) mode switch(?:es)?/.exec(text);
+  return Boolean(match) && Number(match[1]) === count;
 }
 
 export function isIgnoredConsole(text) {
@@ -167,9 +173,31 @@ async function main() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Done with this section' }).waitFor({ timeout: 60000 });
     });
+    await step('ending the session shows its report', async () => {
+      // The reload started a fresh session on the reading view, so one switch
+      // to the flashcards is the only one the report should count.
+      await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+      await shownLocator(page, TABS[0].shows).waitFor({ timeout: 120000 });
+      const ended = page.waitForResponse((res) => /\/api\/sessions\/[^/]+\/end$/.test(res.url()), { timeout: 30000 });
+      await page.getByRole('button', { name: 'End session' }).first().click();
+      const res = await ended;
+      if (res.status() !== 200) throw new Error(`ending the session answered ${res.status()}`);
+      const report = page.getByRole('dialog', { name: 'Session report' });
+      await report.waitFor({ timeout: 15000 });
+      const text = await report.innerText();
+      if (!reportShowsSwitches(text, 1)) throw new Error(`the report does not show one mode switch: ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
+      const started = page.waitForResponse((r) => r.url().endsWith('/api/sessions') && r.request().method() === 'POST', { timeout: 30000 });
+      await report.getByRole('button', { name: 'Keep studying' }).click();
+      if ((await started).status() !== 200) throw new Error('no fresh session started after the report');
+    });
     const loseData = (process.env.LOSE_DATA_COMMAND || '').trim();
     if (loseData) {
       await step('a backend that lost its data gets both notes back', async () => {
+        // Leave the page first, which ends the open session, the way a closed
+        // tab and a fresh serverless instance would meet.
+        const ended = page.waitForResponse((res) => /\/api\/sessions\/[^/]+\/end$/.test(res.url()), { timeout: 10000 }).catch(() => null);
+        await page.goto('about:blank');
+        await ended;
         execSync(loseData, { stdio: 'inherit' });
         const restores = [];
         const seen = (res) => {
@@ -182,7 +210,7 @@ async function main() {
           // model on a cold backend, so allow as long as an upload.
           { timeout: 180000 },
         );
-        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.goto(`${site}/dashboard`, { waitUntil: 'domcontentloaded', timeout: 90000 });
         const documents = (await (await listed).json()).documents || [];
         await page.getByRole('button', { name: 'Done with this section' }).waitFor({ timeout: 60000 });
         page.off('response', seen);

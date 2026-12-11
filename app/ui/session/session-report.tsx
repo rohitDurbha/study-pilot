@@ -1,137 +1,94 @@
 'use client';
 
 import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Clock, Brain, AlertTriangle, ArrowRightLeft, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Clock, Brain, Coffee, ArrowRightLeft, X } from 'lucide-react';
+import type { SessionSummary } from '@/app/lib/session-recorder';
+import { describeReport } from '@/app/lib/session-report';
+import { spring } from '../motion';
 
 interface SessionReportProps {
-  report: {
-    total_duration_min: number;
-    focused_time_min: number;
-    focus_percentage: number;
-    avg_focus_score: number;
-    distraction_count: number;
-    avg_distraction_sec: number;
-    content_switches: number;
-    content_effectiveness: Record<string, { avg_focus: number; time_pct: number }>;
-  };
+  report: SessionSummary;
   onClose: () => void;
 }
 
 export default function SessionReport({ report, onClose }: SessionReportProps) {
-  const contentTypeLabels: Record<string, string> = {
-    text: 'Reading',
-    mindmap: 'Mind Map',
-    flipcard: 'Flashcards',
-    quiz: 'Quiz',
-    'mini-game': 'Mini Game',
-  };
-
-  // Find best content type
-  const bestType = Object.entries(report.content_effectiveness)
-    .sort(([, a], [, b]) => b.avg_focus - a.avg_focus)[0];
+  const view = describeReport(report);
+  const tiles = [
+    { icon: Clock, value: view.duration, label: 'Studied', tint: 'bg-sky-soft text-sky-ink' },
+    { icon: Brain, value: view.focusedShare, label: 'Time on the page', tint: 'bg-mint-soft text-mint' },
+    { icon: Coffee, value: view.distractions, label: 'Breaks and drifts', tint: 'bg-sun-soft text-ink' },
+    { icon: ArrowRightLeft, value: view.switches, label: 'Study modes tried', tint: 'bg-coral-soft text-coral' },
+  ];
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-      <div className="bg-white dark:bg-gray-900 rounded-xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl">
-        <div className="p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-bold dark:text-gray-100">Session Report</h2>
-            <button onClick={onClose} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded">
-              <X className="h-5 w-5 text-gray-500" />
-            </button>
-          </div>
+    <motion.div
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px]"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sp-session-report-title"
+        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-[1.75rem] border border-line bg-surface p-6 text-ink shadow-[var(--shadow-lift)]"
+        initial={{ y: 24, scale: 0.97, opacity: 0 }}
+        animate={{ y: 0, scale: 1, opacity: 1 }}
+        exit={{ y: 16, scale: 0.98, opacity: 0 }}
+        transition={spring}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 id="sp-session-report-title" className="text-xl">Session report</h2>
+          <button onClick={onClose} aria-label="Close the session report" className="rounded-full p-1.5 text-ink-faint hover:bg-raised hover:text-ink">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-          {/* Key metrics */}
-          <div className="grid grid-cols-2 gap-3 mb-6">
-            <Card className="dark:bg-gray-800 dark:border-gray-700">
-              <CardContent className="p-4 flex items-center gap-3">
-                <Clock className="h-5 w-5 text-blue-500" />
-                <div>
-                  <p className="text-2xl font-bold dark:text-gray-100">{report.total_duration_min}m</p>
-                  <p className="text-xs text-gray-500">Total time</p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="dark:bg-gray-800 dark:border-gray-700">
-              <CardContent className="p-4 flex items-center gap-3">
-                <Brain className="h-5 w-5 text-green-500" />
-                <div>
-                  <p className="text-2xl font-bold dark:text-gray-100">{report.focus_percentage}%</p>
-                  <p className="text-xs text-gray-500">Focused</p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="dark:bg-gray-800 dark:border-gray-700">
-              <CardContent className="p-4 flex items-center gap-3">
-                <AlertTriangle className="h-5 w-5 text-amber-500" />
-                <div>
-                  <p className="text-2xl font-bold dark:text-gray-100">{report.distraction_count}</p>
-                  <p className="text-xs text-gray-500">Distractions</p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="dark:bg-gray-800 dark:border-gray-700">
-              <CardContent className="p-4 flex items-center gap-3">
-                <ArrowRightLeft className="h-5 w-5 text-purple-500" />
-                <div>
-                  <p className="text-2xl font-bold dark:text-gray-100">{report.content_switches}</p>
-                  <p className="text-xs text-gray-500">Mode switches</p>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Content effectiveness */}
-          {Object.keys(report.content_effectiveness).length > 0 && (
-            <div className="mb-6">
-              <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-3">Focus by content type</h3>
-              <div className="space-y-2">
-                {Object.entries(report.content_effectiveness)
-                  .sort(([, a], [, b]) => b.avg_focus - a.avg_focus)
-                  .map(([type, data]) => (
-                    <div key={type} className="flex items-center gap-3">
-                      <span className="text-sm w-24 text-gray-600 dark:text-gray-300">
-                        {contentTypeLabels[type] || type}
-                      </span>
-                      <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                        <div
-                          className="h-full rounded-full bg-blue-500"
-                          style={{ width: `${data.avg_focus}%` }}
-                        />
-                      </div>
-                      <span className="text-sm font-medium w-12 text-right dark:text-gray-100">
-                        {data.avg_focus}%
-                      </span>
-                    </div>
-                  ))}
+        <div className="mt-5 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+          {tiles.map(({ icon: Icon, value, label, tint }) => (
+            <div key={label} className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-3.5">
+              <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${tint}`}>
+                <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-base leading-tight">{value}</p>
+                <p className="text-xs text-ink-soft">{label}</p>
               </div>
             </div>
-          )}
-
-          {/* Insight */}
-          {bestType && (
-            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-6">
-              <p className="text-sm text-blue-800 dark:text-blue-300">
-                <span className="font-medium">Insight:</span> Your focus was highest during{' '}
-                <span className="font-medium">{contentTypeLabels[bestType[0]] || bestType[0]}</span>{' '}
-                ({bestType[1].avg_focus}% avg focus). Consider starting with this format next time.
-              </p>
-            </div>
-          )}
-
-          <Button
-            onClick={onClose}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            Done
-          </Button>
+          ))}
         </div>
-      </div>
-    </div>
+
+        {view.modes.length > 0 && (
+          <section className="mt-6" aria-label="Focus by study mode">
+            <h3 className="text-sm text-ink-soft">Focus by study mode</h3>
+            <ul className="mt-3 space-y-2.5">
+              {view.modes.map((mode) => (
+                <li key={mode.label} className="flex items-center gap-3">
+                  <span className="w-24 text-sm">{mode.label}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-raised">
+                    <motion.span
+                      className="block h-full rounded-full bg-sky"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(Math.max(mode.focus, 0), 100)}%` }}
+                      transition={spring}
+                    />
+                  </span>
+                  <span className="w-10 text-right text-sm">{mode.focus}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <p className="mt-6 rounded-2xl bg-sky-soft p-4 text-sm text-sky-ink">{view.insight}</p>
+
+        <button onClick={onClose} className="mt-6 w-full rounded-2xl bg-sky px-4 py-3 text-base text-on-sky">
+          Keep studying
+        </button>
+      </motion.div>
+    </motion.div>
   );
 }

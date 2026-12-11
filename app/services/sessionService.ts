@@ -2,6 +2,7 @@
 
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import type { DocumentListItem, KnowledgeGraph, StudySection } from '@/app/lib/api-types';
+import type { ContentSwitch, FocusReading, SessionSummary, SessionTransport } from '@/app/lib/session-recorder';
 import {
   browserStore,
   forgetDocument,
@@ -107,37 +108,42 @@ export async function createSession(documentId: string) {
   return res.json();
 }
 
-export async function recordFocusEvents(
+async function postSession(sessionId: string, path: string, body: unknown, keepalive: boolean) {
+  // keepalive lets the last readings and the end of a session go out while
+  // the page is closing.
+  const res = await fetch(`${BACKEND_API_URL}/api/sessions/${sessionId}/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive,
+  });
+  if (!res.ok) throw new Error(`Recording the study session (${path}) answered ${res.status}`);
+  return res.json();
+}
+
+export function recordFocusEvents(
   sessionId: string,
-  events: { score: number; contentType: string }[]
+  events: FocusReading[],
+  switches: ContentSwitch[] = [],
+  keepalive = false,
 ) {
-  const res = await fetch(`${BACKEND_API_URL}/api/sessions/${sessionId}/focus`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ events }),
-  });
-  if (!res.ok) throw new Error('Failed to record focus events');
-  return res.json();
+  return postSession(sessionId, 'focus', { events, switches }, keepalive);
 }
 
-export async function recordDistraction(sessionId: string, durationSec: number) {
-  const res = await fetch(`${BACKEND_API_URL}/api/sessions/${sessionId}/distraction`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ duration_sec: durationSec }),
-  });
-  if (!res.ok) throw new Error('Failed to record distraction');
-  return res.json();
+export function recordDistraction(sessionId: string, durationSec: number, keepalive = false) {
+  return postSession(sessionId, 'distraction', { duration_sec: durationSec }, keepalive);
 }
 
-export async function endSession(sessionId: string) {
-  const res = await fetch(`${BACKEND_API_URL}/api/sessions/${sessionId}/end`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) throw new Error('Failed to end session');
-  return res.json();
+export function endSession(sessionId: string, keepalive = false): Promise<SessionSummary> {
+  return postSession(sessionId, 'end', {}, keepalive);
 }
+
+/** What the session recorder sends through. */
+export const sessionTransport: SessionTransport = {
+  sendReadings: recordFocusEvents,
+  sendDistraction: recordDistraction,
+  end: endSession,
+};
 
 export async function getSessionAnalytics(sessionId: string) {
   const res = await fetch(`${BACKEND_API_URL}/api/sessions/${sessionId}/analytics`);

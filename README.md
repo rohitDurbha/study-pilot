@@ -16,7 +16,7 @@ Focus tracking runs entirely in the browser with MediaPipe Face Mesh, so no came
 
 When the score falls, an adaptive state machine suggests switching to a different format, and it uses minimum dwell times and cooldowns so the content does not flicker between modes. Each section moves through the stages of not started, reading, read, tested and mastered, and quiz results feed a per-concept mastery view in the knowledge graph.
 
-The Flask backend splits documents into sections, generates and caches the flashcards, quizzes and mind maps for each one, and stores sessions, focus events and chat history in SQLite. Routine agent decisions such as welcomes, section completion and prerequisite checks come from a deterministic engine, which keeps language model calls for content generation and free-form chat.
+The Flask backend splits documents into sections, generates and caches the flashcards, quizzes and mind maps for each one, and stores sessions, focus events and chat history in SQLite. While a document is open the dashboard keeps one focus reading every 15 seconds and sends them in batches with the study mode switches, times each stretch away from the screen (the camera losing you, a hidden tab or the "Still with us?" prompt) as one distraction, and ends the session when you press End session, open another material or close the page. The session routes check what they store because the site is public, so scores are clamped to 0 to 100, a batch holds at most 120 entries and an ended session takes no more readings. Routine agent decisions such as welcomes, section completion and prerequisite checks come from a deterministic engine, which keeps language model calls for content generation and free-form chat.
 
 ## Running it locally
 
@@ -134,7 +134,8 @@ The CI workflow also walks a student's whole path through the dashboard in headl
 3. Read a section and click **Done with this section** so the agent can offer a quiz or move you along.
 4. Allow camera access if you want focus tracking, and the agent will suggest a new format whenever your focus drops.
 5. Open the **Study Assistant** chat in the bottom right and switch between Quick answers and Deep Search, which cites the source passages.
-6. Try commands such as `quiz me`, `flashcards`, `next section` or `mind map`, and check the sidebar for session analytics and the knowledge graph.
+6. Try commands such as `quiz me`, `flashcards`, `next section` or `mind map`, and check the sidebar for the knowledge graph.
+7. Press End session in the sidebar to see the session report, with how long you studied, how often you stepped away, how many study modes you tried and, with the camera on, which mode kept you most focused. Closing the report starts a fresh session on the same material.
 
 ### Evaluating retrieval
 

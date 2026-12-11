@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2 } from 'lucide-react';
+import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2, Flag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import SectionProgressList, { SectionInfo } from './section-progress';
@@ -25,6 +25,9 @@ interface SidebarProps {
   currentSectionId?: string | null;
   onSectionClick?: (sectionId: string) => void;
   knowledgeGraph?: KnowledgeGraph | null;
+  /** Shown while a study session runs. */
+  onEndSession?: () => void;
+  endingSession?: boolean;
 }
 
 function Wordmark() {
@@ -89,6 +92,8 @@ export default function Sidebar({
   currentSectionId,
   onSectionClick,
   knowledgeGraph,
+  onEndSession,
+  endingSession = false,
 }: SidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -132,6 +137,17 @@ export default function Sidebar({
         <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />
         Add material
       </motion.button>
+
+      {onEndSession && (
+        <button
+          onClick={onEndSession}
+          disabled={endingSession}
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl border border-line px-4 py-2.5 text-sm text-ink-soft transition-colors hover:bg-raised hover:text-ink disabled:opacity-60"
+        >
+          <Flag className="h-4 w-4" aria-hidden="true" />
+          {endingSession ? 'Ending session...' : 'End session'}
+        </button>
+      )}
 
       {sources.length > 0 && (
         <section className="mt-7" aria-label="Your materials">

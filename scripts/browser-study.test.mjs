@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOurs, studyProblems, TABS } from './browser-study.mjs';
+import { isOurs, reportShowsSwitches, studyProblems, TABS } from './browser-study.mjs';
 
 const site = 'http://localhost:3000';
 const backend = 'http://127.0.0.1:5005';
@@ -44,5 +44,14 @@ describe('studyProblems', () => {
 describe('TABS', () => {
   it('covers every study format the dashboard offers', () => {
     expect(TABS.map((t) => t.name)).toEqual(['Flashcards', 'Quiz', 'Mind Map', 'Game']);
+  });
+});
+
+describe('reportShowsSwitches', () => {
+  it('reads the switch count from the session report', () => {
+    expect(reportShowsSwitches('Studied\nUnder a minute\n1 mode switch\nStudy modes tried', 1)).toBe(true);
+    expect(reportShowsSwitches('3 mode switches', 3)).toBe(true);
+    expect(reportShowsSwitches('0 mode switches', 1)).toBe(false);
+    expect(reportShowsSwitches('Session report', 1)).toBe(false);
   });
 });
