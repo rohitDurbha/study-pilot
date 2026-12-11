@@ -307,7 +307,7 @@ GOOD_FORMATS = {
 }
 
 
-def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, restore=None):
+def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, restore=None, report=None):
     formats = {**GOOD_FORMATS, **(formats or {})}
     chat = chat if chat is not None else {"response": "ATP and NADPH", "sources": [{"chunk": 1}]}
     calls = []
@@ -336,8 +336,14 @@ def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, 
             return (reply if isinstance(reply, tuple) else (200, {}, reply))
         if path == "/api/agent/chat":
             return 200, {}, chat
+        if path == "/api/sessions/session-1/focus":
+            return 200, {}, {"recorded": len(body["events"]), "switches": len(body["switches"])}
+        if path == "/api/sessions/session-1/distraction":
+            return 200, {}, {"ok": True}
         if path == "/api/sessions/session-1/end":
-            return 200, {}, {"session_id": "session-1"}
+            return 200, {}, report if report is not None else {
+                "avg_focus_score": 70, "distraction_count": 1, "content_switches": 1,
+            }
         cleaned = answer_clean_up(path, method)
         if cleaned:
             return cleaned
@@ -362,9 +368,10 @@ def test_study_check_walks_every_format_and_the_agent(capsys):
     assert [m for m, _, _ in request.calls][-3:] == ["DELETE", "DELETE", "POST"]
     assert request.calls[-1][1].endswith("/api/documents/doc-old/restore")
     paths = paths[:-4]
-    assert paths[-7:-1] == [
+    assert paths[-10:-1] == [
         "/generate-flashcards", "/generate-quiz", "/generate-mindmap", "/generate-mini-game",
-        "/api/agent/chat", "/api/sessions/session-1/end",
+        "/api/agent/chat", "/api/sessions/session-1/focus", "/api/sessions/session-1/distraction",
+        "/api/sessions/session-1/end", "/api/sessions/session-1/end",
     ]
     # The last call restores the note under a new id after the second upload.
     assert paths[-1].startswith("/api/documents/doc-") and paths[-1].endswith("/restore")
@@ -491,3 +498,13 @@ def test_clean_up_with_no_notes_does_not_try_a_restore():
 
     assert live_check.clean_up("https://site/backend", request=request) == []
     assert calls == [("GET", "https://site/backend/api/documents")]
+
+
+def test_study_check_fails_when_the_session_report_loses_the_readings(capsys):
+    request, post_file = study_backend(report={"avg_focus_score": 0, "distraction_count": 1, "content_switches": 0})
+    env = {"SITE_URL": "https://site.vercel.app", "STUDY_PAUSE_SECONDS": "0"}
+
+    assert live_check.study(env, request=request, post_file=post_file, sleep=lambda s: None) == 1
+    out = capsys.readouterr().out
+    assert "session report would be wrong" in out
+    assert "'avg_focus_score': 0" in out and "'content_switches': 0" in out

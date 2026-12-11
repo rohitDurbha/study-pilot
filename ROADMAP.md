@@ -99,6 +99,12 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [x] b. Convert `\( \)`, `\[ \]` and equation environments to dollar math first, and keep a lone price such as "$5" as plain text.
   - [x] c. Read formulas aloud in words, and drop a heading that only repeats the section title.
 
+- [ ] 16. Record each study session and show its report. The dashboard opened a session for every material but never sent a focus reading, a distraction or a content switch, never ended the session and never showed the session report, so `SessionReport` and four session calls were unused and every visit left an open session behind (found 2026-12-11 while reading the dashboard for paths the browser walk does not take).
+  - [x] a. Check what the session routes store, since the site is public. Focus scores must be numbers and are clamped to 0 to 100, unknown content types count as reading, a batch holds at most 120 readings and switches, a distraction needs a length from 0 seconds up and counts at most six hours, and readings for an ended session answer 409 with `"reason": "session_ended"`. The focus route also stores content switches, so the report's switch count is no longer always 0, and ending a session again returns the first report, because the button and the page closing can both end it. The live study check now sends readings, a switch and a distraction before it ends its session and fails when the report leaves them out or a second end gives a different report.
+  - [ ] b. Add a session recorder in the browser that samples the focus score every 15 seconds, sends readings and content switches in batches, times distractions from the camera, a hidden tab and the "Still with us?" prompt, ends the old session when another material opens, and ends the session with a beacon when the page closes. Cover it with Vitest tests.
+  - [ ] c. Add an End session button that sends the last readings, ends the session, shows the report in the site's own look and starts a fresh session when the student keeps going.
+  - [ ] d. End a session in the browser walk and check that the report appears with the switch it made.
+
 ## Needs Rohit
 
 - Create free Groq and Gemini API keys and add them as GROQ_API_KEY and GEMINI_API_KEY in backend/.env. Every backend module now goes through backend/llm.py, which tries Groq first and falls back to Gemini, so no feature that generates content will work until at least one key is set. Afterwards run `python3 smoke_llm.py` inside backend/ to confirm that both keys and the default model names work.

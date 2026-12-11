@@ -203,7 +203,7 @@ def test_a_session_records_focus_and_distractions_and_reports_analytics(client, 
         f"/api/sessions/{session_id}/focus",
         json={"events": [{"score": 80, "contentType": "text"}, {"score": 60, "contentType": "quiz"}]},
     )
-    assert focus.get_json() == {"recorded": 2}
+    assert focus.get_json() == {"recorded": 2, "switches": 0}
     assert client.post(f"/api/sessions/{session_id}/distraction", json={"duration_sec": 60}).get_json() == {"ok": True}
 
     latest = client.get("/api/sessions/latest").get_json()

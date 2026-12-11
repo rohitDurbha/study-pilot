@@ -376,6 +376,44 @@ STUDY_FORMATS = (
 )
 
 
+SESSION_READINGS = {
+    "events": [{"score": 80, "contentType": "text"}, {"score": 60, "contentType": "quiz"}],
+    "switches": [{"from": "text", "to": "quiz", "focus": 80}],
+}
+
+
+def _check_session_report(request, base, session_id):
+    """Send what the dashboard sends during a session, end it and check the report.
+
+    The dashboard posts focus readings, content switches and distractions,
+    then ends the session from the End session button and again when the page
+    closes, so the second end has to return the same report.
+    """
+    problems = []
+    session = f"{base}/api/sessions/{session_id}"
+    status, _, focus = request(session + "/focus", method="POST", body=SESSION_READINGS)
+    print(f"POST /api/sessions/{{id}}/focus answered {status} with {focus}")
+    if status != 200 or (focus or {}).get("recorded") != 2 or (focus or {}).get("switches") != 1:
+        problems.append(f"POST /api/sessions/{session_id}/focus answered {status} with {focus}, expected 2 readings and 1 switch")
+    status, _, away = request(session + "/distraction", method="POST", body={"duration_sec": 5})
+    if status != 200:
+        problems.append(f"POST /api/sessions/{session_id}/distraction answered {status} with {away}")
+
+    status, _, report = request(session + "/end", method="POST", body={})
+    print(f"POST /api/sessions/{{id}}/end answered {status} with {report}")
+    if status != 200:
+        problems.append(f"POST /api/sessions/{session_id}/end answered {status} with {report}")
+        return problems
+    expected = {"avg_focus_score": 70, "distraction_count": 1, "content_switches": 1}
+    wrong = {key: (report or {}).get(key) for key, value in expected.items() if (report or {}).get(key) != value}
+    if wrong:
+        problems.append(f"The session report has {wrong}, expected {expected}, so the session report would be wrong")
+    status, _, again = request(session + "/end", method="POST", body={})
+    if status != 200 or again != report:
+        problems.append(f"Ending the session a second time answered {status} with {again}, not the first report")
+    return problems
+
+
 def study(environ=None, request=http_request, post_file=multipart_upload, clock=time.monotonic, sleep=time.sleep) -> int:
     """Walk a student's path on the live backend.
 
@@ -445,10 +483,7 @@ def study(environ=None, request=http_request, post_file=multipart_upload, clock=
         problems.append("POST /api/agent/chat with the RAG pipeline answered without any sources from the note")
 
     if session_id:
-        status, _, ended = request(f"{base}/api/sessions/{session_id}/end", method="POST", body={})
-        print(f"POST /api/sessions/{{id}}/end answered {status}")
-        if status != 200:
-            problems.append(f"POST /api/sessions/{session_id}/end answered {status} with {ended}")
+        problems.extend(_check_session_report(request, base, session_id))
 
     # A second upload on a warm instance used to fail, because every document
     # numbered its sections section-1, section-2 and the table keys on that id.
