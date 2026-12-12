@@ -16,3 +16,7 @@ export function backendAssetUrl(url: string, base: string = BACKEND_API_URL): st
 export const SUGGESTION_COOLDOWN = 10000;
 export const FOCUS_HISTORY_SIZE = 2;
 export const LOW_FOCUS_THRESHOLD = 25;
+
+// The backend refuses a chat message longer than this (MODEL_CHAT_MESSAGE_CHARS
+// in backend/prompt_limits.py), so the chat box stops at the same length.
+export const CHAT_MESSAGE_MAX_CHARS = 2000;

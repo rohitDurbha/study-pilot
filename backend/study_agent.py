@@ -2,6 +2,7 @@
 from dotenv import load_dotenv
 
 import llm
+import prompt_limits as limits
 
 load_dotenv()
 
@@ -10,11 +11,13 @@ RECAP_MAX_TOKENS = 256
 
 
 def _history(conversation_history: list) -> list:
-    """Keep the earlier user and assistant turns that have text.
+    """Keep the newest user and assistant turns that have text.
 
     The frontend sends the whole chat log, so anything else (an empty
     message or a role the providers do not accept) is dropped here instead
-    of failing the request.
+    of failing the request. Only the newest turns that fit the history caps
+    in prompt_limits are kept, so a long chat stays under the free tier's
+    tokens per minute.
     """
     turns = []
     for entry in conversation_history or []:
@@ -22,7 +25,14 @@ def _history(conversation_history: list) -> list:
         content = (entry.get("content") or "").strip()
         if role in ("user", "assistant") and content:
             turns.append({"role": role, "content": content})
-    return turns
+    return limits.recent_turns(turns)
+
+
+def _concept_names(knowledge_graph) -> list:
+    """Up to 15 concept names from a knowledge graph the browser sent."""
+    if not isinstance(knowledge_graph, dict):
+        return []
+    return limits.names(knowledge_graph.get("concepts"))
 
 
 def build_agent_context(
@@ -35,7 +45,16 @@ def build_agent_context(
     knowledge_graph: dict = None,
     quiz_performance: dict = None,
 ) -> str:
-    """Build the context string the agent sees."""
+    """Build the context string the agent sees.
+
+    Every value can come from the browser, so each one is trimmed or clamped
+    before it reaches the prompt.
+    """
+    document_title = limits.clip(document_title, limits.TITLE_CHARS)
+    current_content_type = limits.clip(current_content_type, 20)
+    focus_score = limits.number(focus_score, 75, 0, 100)
+    distraction_count = limits.number(distraction_count, 0, 0, 1000)
+    session_duration_min = limits.number(session_duration_min, 0, 0, 24 * 60)
 
     context = f"""You are StudyBuddy, an AI study assistant. You are currently helping a student study.
 
@@ -47,20 +66,20 @@ CURRENT SESSION STATE:
 - Distractions this session: {distraction_count}
 
 DOCUMENT SUMMARY:
-{summary_text[:3000]}
+{limits.clip(summary_text, 3000)}
 """
 
-    if knowledge_graph and knowledge_graph.get("concepts"):
-        concepts = knowledge_graph["concepts"]
-        concept_names = [c["name"] for c in concepts[:15]]
+    concept_names = _concept_names(knowledge_graph)
+    if concept_names:
         context += f"\nKEY CONCEPTS IN THIS DOCUMENT:\n{', '.join(concept_names)}\n"
 
-    if quiz_performance:
+    if isinstance(quiz_performance, dict) and quiz_performance:
         context += f"\nQUIZ PERFORMANCE:\n"
-        context += f"- Questions answered: {quiz_performance.get('total', 0)}\n"
-        context += f"- Correct: {quiz_performance.get('correct', 0)}\n"
-        if quiz_performance.get('weak_concepts'):
-            context += f"- Weak areas: {', '.join(quiz_performance['weak_concepts'])}\n"
+        context += f"- Questions answered: {limits.number(quiz_performance.get('total'), 0, 0, 10000)}\n"
+        context += f"- Correct: {limits.number(quiz_performance.get('correct'), 0, 0, 10000)}\n"
+        weak = limits.names(quiz_performance.get("weak_concepts"))
+        if weak:
+            context += f"- Weak areas: {', '.join(weak)}\n"
 
     context += """
 YOUR ROLE:
@@ -129,6 +148,12 @@ def chat_with_agent_rag(
     chunks = retrieve_chunks(document_id, user_message, top_k=5)
     rag_context = build_rag_prompt(user_message, chunks)
 
+    document_title = limits.clip(document_title, limits.TITLE_CHARS)
+    current_content_type = limits.clip(current_content_type, 20)
+    focus_score = limits.number(focus_score, 75, 0, 100)
+    distraction_count = limits.number(distraction_count, 0, 0, 1000)
+    session_duration_min = limits.number(session_duration_min, 0, 0, 24 * 60)
+
     system_prompt = f"""You are StudyBuddy, an AI study assistant.
 
 CURRENT SESSION STATE:
@@ -148,13 +173,14 @@ YOUR ROLE:
 - Never mention focus scores directly — be natural
 """
 
-    if knowledge_graph and knowledge_graph.get("concepts"):
-        concepts = knowledge_graph["concepts"]
-        concept_names = [c["name"] for c in concepts[:15]]
+    concept_names = _concept_names(knowledge_graph)
+    if concept_names:
         system_prompt += f"\nKEY CONCEPTS: {', '.join(concept_names)}\n"
 
-    if quiz_performance:
-        system_prompt += f"\nQUIZ: {quiz_performance.get('correct', 0)}/{quiz_performance.get('total', 0)} correct\n"
+    if isinstance(quiz_performance, dict) and quiz_performance:
+        correct = limits.number(quiz_performance.get("correct"), 0, 0, 10000)
+        total = limits.number(quiz_performance.get("total"), 0, 0, 10000)
+        system_prompt += f"\nQUIZ: {correct}/{total} correct\n"
 
     response = llm.generate(
         user_message,
@@ -192,11 +218,16 @@ def generate_distraction_recap(
 ) -> str:
     """Generate a brief recap for when the student returns from a distraction."""
 
+    document_title = limits.clip(document_title, limits.TITLE_CHARS)
+    last_content_type = limits.clip(last_content_type, 20)
+    last_section_context = limits.clip(last_section_context, 300)
+    absence_duration_sec = limits.number(absence_duration_sec, 0, 0, 24 * 3600)
+
     prompt = f"""A student was studying "{document_title}" in {last_content_type} mode.
 They left for {absence_duration_sec} seconds and just came back.
 
 Document summary (what they were studying):
-{summary_text[:2000]}
+{limits.clip(summary_text, 2000)}
 
 {f'They were last reading about: {last_section_context}' if last_section_context else ''}
 

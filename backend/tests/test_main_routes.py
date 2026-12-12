@@ -77,6 +77,28 @@ def test_chat_route_without_a_session(client, replies):
     assert calls[0]["messages"] == []
 
 
+def test_chat_refuses_a_message_over_the_cap_without_calling_the_model(client, replies, monkeypatch):
+    queue, calls = replies
+    monkeypatch.setenv("MODEL_CHAT_MESSAGE_CHARS", "100")
+
+    resp = client.post("/api/agent/chat", json={"message": "x" * 101})
+
+    assert resp.status_code == 400
+    body = resp.get_json()
+    assert body["reason"] == "too_long"
+    assert body["limit"] == 100
+    assert "100 characters" in body["error"]
+    assert calls == []
+
+
+@pytest.mark.parametrize("message", [None, 42, ["hi"], "   "])
+def test_chat_refuses_a_missing_or_non_text_message(client, replies, message):
+    resp = client.post("/api/agent/chat", json={"message": message})
+
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "No message provided"}
+
+
 def test_missing_provider_keys_surface_as_model_unavailable(client, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)

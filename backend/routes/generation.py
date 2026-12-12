@@ -10,11 +10,38 @@ import uuid
 from flask import Blueprint, jsonify, request
 
 import database
+import prompt_limits
 from database import Document, DocumentSection, SectionProgress
 from routes.common import ask_llm, error_reply, extract_json, get_cached_content, json_body, save_content_cache
 from web_config import UploadRejected, classify_upload
 
 generation_bp = Blueprint("generation", __name__)
+
+
+def study_text(data: dict, document_id, section_id):
+    """The text to study and whether it is the stored section's own text.
+
+    The dashboard sends the section text along with its ids. When that
+    section is stored for that document, its stored text is used, so a
+    request cannot put content made from other text into the shared cache
+    that every student of the document reads. Otherwise the sent text is
+    used and nothing is cached. Either way the text is cut to the study text
+    cap so one request stays inside the free tier's tokens per minute.
+    """
+    limit = prompt_limits.study_text_chars()
+    if isinstance(document_id, str) and isinstance(section_id, str) and document_id and section_id:
+        db = database.SessionLocal()
+        try:
+            section = db.get(DocumentSection, section_id)
+            content = section.content if section and section.document_id == document_id else None
+        finally:
+            db.close()
+        if content and content.strip():
+            return content[:limit], True
+    text = data.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return "", False
+    return text[:limit], False
 
 
 @generation_bp.route("/upload", methods=["POST"])
@@ -131,13 +158,13 @@ def upload_pdf():
 def generate_flashcards():
     data = json_body()
     try:
-        summarized_text = data.get("text")
         document_id = data.get("document_id")
         section_id = data.get("section_id")
+        summarized_text, stored = study_text(data, document_id, section_id)
         if not summarized_text:
             return jsonify({"error": "No text provided"}), 400
 
-        cached = get_cached_content(document_id, "flipcard", section_id)
+        cached = get_cached_content(document_id, "flipcard", section_id) if stored else None
         if cached:
             return jsonify(cached)
 
@@ -171,7 +198,8 @@ Return as a raw JSON array only:
                 ]
             }
         }
-        save_content_cache(document_id, "flipcard", result, section_id)
+        if stored:
+            save_content_cache(document_id, "flipcard", result, section_id)
         return jsonify(result)
 
     except Exception as e:
@@ -183,13 +211,13 @@ Return as a raw JSON array only:
 def generate_quiz():
     data = json_body()
     try:
-        summarized_text = data.get("text")
         document_id = data.get("document_id")
         section_id = data.get("section_id")
+        summarized_text, stored = study_text(data, document_id, section_id)
         if not summarized_text:
             return jsonify({"error": "No text provided"}), 400
 
-        cached = get_cached_content(document_id, "quiz", section_id)
+        cached = get_cached_content(document_id, "quiz", section_id) if stored else None
         if cached:
             return jsonify(cached)
 
@@ -233,7 +261,8 @@ Return as a raw JSON array only:
                 ]
             }
         }
-        save_content_cache(document_id, "quiz", result, section_id)
+        if stored:
+            save_content_cache(document_id, "quiz", result, section_id)
         return jsonify(result)
 
     except Exception as e:
@@ -245,13 +274,13 @@ Return as a raw JSON array only:
 def generate_mindmap():
     data = json_body()
     try:
-        summarized_text = data.get("text")
         document_id = data.get("document_id")
         section_id = data.get("section_id")
+        summarized_text, stored = study_text(data, document_id, section_id)
         if not summarized_text:
             return jsonify({"error": "No text provided"}), 400
 
-        cached = get_cached_content(document_id, "mindmap", section_id)
+        cached = get_cached_content(document_id, "mindmap", section_id) if stored else None
         if cached:
             return jsonify(cached)
 
@@ -287,7 +316,9 @@ Return ONLY valid JSON in this exact format, no explanation:
         raw = ask_llm(prompt)
         mindmap_data = extract_json(raw)
 
-        save_content_cache(document_id, "mindmap", mindmap_data, section_id)
+        if stored:
+
+            save_content_cache(document_id, "mindmap", mindmap_data, section_id)
         return jsonify(mindmap_data)
 
     except Exception as e:
@@ -299,13 +330,13 @@ Return ONLY valid JSON in this exact format, no explanation:
 def generate_mini_game():
     data = json_body()
     try:
-        summarized_text = data.get("text")
         document_id = data.get("document_id")
         section_id = data.get("section_id")
+        summarized_text, stored = study_text(data, document_id, section_id)
         if not summarized_text:
             return jsonify({"error": "No text provided"}), 400
 
-        cached = get_cached_content(document_id, "mini-game", section_id)
+        cached = get_cached_content(document_id, "mini-game", section_id) if stored else None
         if cached:
             return jsonify(cached)
 
@@ -339,7 +370,9 @@ Return ONLY valid JSON in this exact format, no explanation:
         raw = ask_llm(prompt)
         mini_game_data = extract_json(raw)
 
-        save_content_cache(document_id, "mini-game", mini_game_data, section_id)
+        if stored:
+
+            save_content_cache(document_id, "mini-game", mini_game_data, section_id)
         return jsonify(mini_game_data)
 
     except Exception as e:

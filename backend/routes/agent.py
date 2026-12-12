@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify
 
 import agent_engine
 import database
+import prompt_limits
 import study_agent
 from database import ChatMessage, StudySession
 from routes.common import error_reply, json_body
@@ -24,8 +25,15 @@ def agent_chat():
     """Chat with the study agent. Supports both full-context and RAG pipelines."""
     data = json_body()
     user_message = data.get("message", "")
-    if not user_message:
+    if not isinstance(user_message, str) or not user_message.strip():
         return jsonify({"error": "No message provided"}), 400
+    limit = prompt_limits.chat_message_chars()
+    if len(user_message) > limit:
+        return jsonify({
+            "error": f"Your message is longer than {limit} characters. Please shorten it and send it again.",
+            "reason": "too_long",
+            "limit": limit,
+        }), 400
     context = data.get("context") or {}
     if not isinstance(context, dict):
         return jsonify({"error": "context must be a JSON object"}), 400

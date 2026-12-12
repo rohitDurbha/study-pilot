@@ -114,6 +114,9 @@ def find_site(environ, request=http_request) -> str:
     return production_site(body)
 
 
+OVERSIZED_CHAT_CHARS = 20000
+
+
 def check_api(base, environ=None, request=http_request) -> list[str]:
     """Call real routes on the backend at base and return what went wrong."""
     environ = os.environ if environ is None else environ
@@ -132,6 +135,17 @@ def check_api(base, environ=None, request=http_request) -> list[str]:
     status, _, body = request(base + "/api/documents")
     if status != 200 or not isinstance(body, (list, dict)):
         problems.append(f"GET {base}/api/documents answered {status} with {body}")
+
+    # A chat message far over the cap must be refused before any model call,
+    # so this costs no quota and proves the prompt caps are deployed.
+    status, _, body = request(
+        base + "/api/agent/chat", method="POST", body={"message": "x" * OVERSIZED_CHAT_CHARS}
+    )
+    if status != 400 or (body or {}).get("reason") != "too_long":
+        problems.append(
+            f"POST {base}/api/agent/chat with a {OVERSIZED_CHAT_CHARS} character message answered "
+            f"{status} with {str(body)[:200]}, expected 400 with reason 'too_long'"
+        )
 
     origin = (environ.get("FRONTEND_ORIGIN") or "").split(",")[0].strip().rstrip("/")
     if origin:

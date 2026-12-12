@@ -8,6 +8,7 @@ import { remarkPlugins, rehypePlugins } from '../math-text';
 import { normalizeMath } from '@/app/lib/math';
 import { chatWithAgent, getChatHistory, AgentContext, ChatSource } from '@/app/services/agentService';
 import { BackendError } from '@/app/services/backend-error';
+import { CHAT_MESSAGE_MAX_CHARS } from '@/app/lib/constants';
 import { spring } from '../motion';
 
 interface Message {
@@ -332,6 +333,7 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
                 <input
                   type="text"
                   value={input}
+                  maxLength={CHAT_MESSAGE_MAX_CHARS}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {

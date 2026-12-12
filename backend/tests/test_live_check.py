@@ -12,6 +12,10 @@ def fake_backend(health, cors_origin="https://site.vercel.app", prefix=""):
             return 200, {}, {"url": "data:audio/mpeg;base64," + "A" * 4000}
         if url.endswith(prefix + "/health"):
             return 200, {}, health
+        if url.endswith(prefix + "/api/agent/chat") and method == "POST":
+            if len((body or {}).get("message", "")) > 2000:
+                return 400, {}, {"error": "too long", "reason": "too_long", "limit": 2000}
+            return 200, {}, {"response": "Hi", "sources": []}
         if url.endswith(prefix + "/api/documents"):
             return 200, {}, []
         if method == "OPTIONS":
@@ -45,6 +49,19 @@ def test_api_check_fails_without_providers_or_with_the_wrong_cors_origin(capsys)
     assert live_check.api(env, request=request) == 1
     out = capsys.readouterr().out
     assert "provider" in out and "CORS" in out
+
+
+def test_api_check_fails_when_a_long_chat_message_reaches_the_model(capsys):
+    env = {"BACKEND_URL": "http://localhost:5005"}
+    healthy = fake_backend(HEALTHY)
+
+    def no_cap(url, method="GET", headers=None, timeout=60, body=None):
+        if url.endswith("/api/agent/chat"):
+            return 200, {}, {"response": "Spent a lot of tokens", "sources": []}
+        return healthy(url, method, headers, timeout, body)
+
+    assert live_check.api(env, request=no_cap) == 1
+    assert "expected 400 with reason 'too_long'" in capsys.readouterr().out
 
 
 def test_api_check_needs_a_backend_url(capsys):
