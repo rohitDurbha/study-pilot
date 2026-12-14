@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2, Flag } from 'lucide-react';
+import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2, Flag, Bell } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import SectionProgressList, { SectionInfo } from './section-progress';
@@ -28,6 +28,9 @@ interface SidebarProps {
   /** Shown while a study session runs. */
   onEndSession?: () => void;
   endingSession?: boolean;
+  /** Reminders when the student leaves for another tab or app. */
+  remindersOn?: boolean;
+  onRemindersChange?: (on: boolean) => void;
 }
 
 function Wordmark() {
@@ -94,6 +97,8 @@ export default function Sidebar({
   knowledgeGraph,
   onEndSession,
   endingSession = false,
+  remindersOn = true,
+  onRemindersChange,
 }: SidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -147,6 +152,27 @@ export default function Sidebar({
           <Flag className="h-4 w-4" aria-hidden="true" />
           {endingSession ? 'Ending session...' : 'End session'}
         </button>
+      )}
+
+      {onRemindersChange && (
+        <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-2 text-sm text-ink-soft hover:bg-raised">
+          <span className="flex items-center gap-2">
+            <Bell className="h-4 w-4" aria-hidden="true" />
+            Remind me to come back
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={remindersOn}
+            aria-checked={remindersOn}
+            onChange={(e) => onRemindersChange(e.target.checked)}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden="true"
+            className="relative h-5 w-9 flex-shrink-0 rounded-full bg-line transition-colors peer-checked:bg-sky peer-focus-visible:ring-2 peer-focus-visible:ring-sky after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-surface after:transition-transform peer-checked:after:translate-x-4"
+          />
+        </label>
       )}
 
       {sources.length > 0 && (

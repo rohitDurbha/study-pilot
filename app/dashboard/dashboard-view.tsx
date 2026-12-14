@@ -36,6 +36,17 @@ import {
 } from '@/app/services/sessionService';
 import { SessionRecorder, type SessionSummary } from '@/app/lib/session-recorder';
 import {
+  FocusReminders,
+  readReminderPref,
+  shouldOfferReminders,
+  writeReminderPref,
+} from '@/app/lib/focus-reminders';
+import {
+  browserReminderEnvironment,
+  notificationPermission,
+  requestNotificationPermission,
+} from '@/app/lib/browser-reminders';
+import {
   browserStore,
   cachedDocument,
   forgetDocument,
@@ -204,6 +215,19 @@ export default function Dashboard() {
   // as time away until the student is back on the page.
   const awayRef = useRef(false);
   const [isAwayFromPage, setIsAwayFromPage] = useState(false);
+
+  // Reminders call the student back from another tab or app during a session.
+  // They are on unless turned off, and the browser is only asked for
+  // notification permission from the offer shown once a session starts.
+  const remindersRef = useRef<FocusReminders | null>(null);
+  const [remindersOn, setRemindersOn] = useState(true);
+  const [offerReminders, setOfferReminders] = useState(false);
+  useEffect(() => {
+    remindersRef.current = new FocusReminders(browserReminderEnvironment());
+    setRemindersOn(readReminderPref(browserStore()) !== 'off');
+    return () => remindersRef.current?.setSession(null);
+  }, []);
+
   useEffect(() => {
     const tracker = new ActivityTracker(60_000);
     activityTrackerRef.current = tracker;
@@ -212,6 +236,7 @@ export default function Dashboard() {
     tracker.onAwayChange((away, state) => {
       awayRef.current = away;
       setIsAwayFromPage(away);
+      remindersRef.current?.setAway(away);
       if (away) {
         setFocusScore(0);
         recorder.awayStart();
@@ -235,6 +260,31 @@ export default function Dashboard() {
       clearInterval(flushTimer);
       window.removeEventListener('pagehide', onPageHide);
     };
+  }, []);
+
+  const activeMaterial = sources.find((s) => s.id === documentId)?.filename ?? null;
+  useEffect(() => {
+    remindersRef.current?.setSession(sessionId ? activeMaterial ?? 'your material' : null);
+  }, [sessionId, activeMaterial]);
+  useEffect(() => {
+    remindersRef.current?.setBreak(isOnBreak);
+  }, [isOnBreak]);
+  useEffect(() => {
+    remindersRef.current?.setEnabled(remindersOn);
+  }, [remindersOn]);
+  useEffect(() => {
+    if (sessionId && shouldOfferReminders(readReminderPref(browserStore()), notificationPermission())) {
+      setOfferReminders(true);
+    }
+  }, [sessionId]);
+
+  const chooseReminders = useCallback(async (on: boolean) => {
+    setOfferReminders(false);
+    setRemindersOn(on);
+    writeReminderPref(browserStore(), on ? 'on' : 'off');
+    // Without permission the tab title flashes instead, so the answer only
+    // changes how the student is called back.
+    if (on && notificationPermission() === 'default') await requestNotificationPermission();
   }, []);
 
   useEffect(() => {
@@ -725,6 +775,8 @@ export default function Dashboard() {
           knowledgeGraph={knowledgeGraph}
           onEndSession={sessionId || endingSession ? () => { closeRail(); void handleEndSession(); } : undefined}
           endingSession={endingSession}
+          remindersOn={remindersOn}
+          onRemindersChange={(on) => void chooseReminders(on)}
         />
       </div>
 
@@ -749,6 +801,32 @@ export default function Dashboard() {
               onAction={handleAgentAction}
               onDismiss={() => setAgentMessage(null)}
             />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {offerReminders && sessionId && (
+            <motion.div
+              className="mx-4 mt-4 flex flex-col gap-3 rounded-[1.25rem] border border-line bg-surface px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+              initial={{ y: -12, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -12, opacity: 0 }}
+              transition={spring}
+              role="region"
+              aria-label="Focus reminders"
+            >
+              <p className="text-sm text-ink-soft">
+                Want a nudge if you drift to another tab or app? StudyPilot can send a notification after 20 seconds away.
+              </p>
+              <div className="flex flex-shrink-0 gap-2">
+                <button onClick={() => void chooseReminders(false)} className="rounded-full px-4 py-2 text-sm text-ink-soft hover:bg-raised hover:text-ink">
+                  No thanks
+                </button>
+                <button onClick={() => void chooseReminders(true)} className="rounded-full bg-sky px-4 py-2 text-sm text-on-sky">
+                  Turn on reminders
+                </button>
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
 
