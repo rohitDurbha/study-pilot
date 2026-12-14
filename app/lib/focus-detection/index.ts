@@ -1,7 +1,7 @@
 export { FocusEngine } from './focus-engine';
 export { useFocusDetection } from './use-focus-detection';
 export { predictFocus } from './focus-predictor';
-export { ActivityTracker } from './activity-tracker';
+export { ActivityTracker, focusWithActivity } from './activity-tracker';
 export type {
   FocusScore,
   FocusEvent,

@@ -121,6 +121,60 @@ describe('SessionRecorder', () => {
     expect(await recorder.finish()).toBeNull();
   });
 
+  it('counts time away as a focus of 0 once the camera has given a reading', async () => {
+    const { recorder, calls, tick } = setup();
+    recorder.start('s1');
+    recorder.noteFocus(90, 'sec-2');
+    recorder.noteContentType('quiz');
+    recorder.awayStart();
+    // Camera scores while away are not readings of how well the student focuses.
+    tick(10_000);
+    recorder.noteFocus(88, 'sec-2');
+    tick(35_000);
+    expect(recorder.isAway).toBe(true);
+    expect(recorder.awayEnd()).toBe(45);
+    expect(recorder.isAway).toBe(false);
+    await recorder.flush();
+
+    const readings = calls.filter((c) => c.kind === 'readings');
+    const events = readings.flatMap((c) => (c.payload as { events: unknown[] }).events);
+    expect(events).toEqual([
+      { score: 90, contentType: 'text', sectionId: 'sec-2' },
+      { score: 0, contentType: 'quiz', sectionId: 'sec-2' },
+      { score: 0, contentType: 'quiz', sectionId: 'sec-2' },
+      { score: 0, contentType: 'quiz', sectionId: 'sec-2' },
+    ]);
+    expect(calls[0]).toMatchObject({ kind: 'distraction', payload: 45 });
+
+    // The next camera reading waits a full sample after coming back.
+    tick(5_000);
+    recorder.noteFocus(70, 'sec-2');
+    await recorder.flush();
+    expect(calls.filter((c) => c.kind === 'readings')).toHaveLength(readings.length);
+  });
+
+  it('caps the zero readings for a long absence and adds none without a camera', async () => {
+    const withCamera = setup();
+    withCamera.recorder.start('s1');
+    withCamera.recorder.noteFocus(60);
+    withCamera.recorder.awayStart();
+    withCamera.tick(3 * 60 * 60 * 1000);
+    withCamera.recorder.awayEnd();
+    await withCamera.recorder.flush();
+    const events = withCamera.calls
+      .filter((c) => c.kind === 'readings')
+      .flatMap((c) => (c.payload as { events: { score: number }[] }).events);
+    expect(events.filter((e) => e.score === 0)).toHaveLength(40);
+
+    const noCamera = setup();
+    noCamera.recorder.start('s2');
+    noCamera.recorder.awayStart();
+    noCamera.tick(60_000);
+    expect(noCamera.recorder.awayEnd()).toBe(60);
+    await noCamera.recorder.flush();
+    expect(noCamera.calls.map((c) => c.kind)).toEqual(['distraction']);
+  });
+
   it('passes keepalive through when the page is closing', async () => {
     const { recorder, calls } = setup();
     recorder.start('s1');

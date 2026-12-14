@@ -9,6 +9,7 @@ interface FocusDisplayProps {
   isCameraActive: boolean;
   isCalibrated: boolean;
   signals: FocusSignals | null;
+  isAway?: boolean;
 }
 
 function tone(level: number) {
@@ -21,10 +22,14 @@ function tone(level: number) {
 const R = 52;
 const C = 2 * Math.PI * R;
 
-export default function FocusDisplay({ focusScore, isCameraActive, isCalibrated, signals }: FocusDisplayProps) {
-  const live = isCameraActive && isCalibrated;
+export default function FocusDisplay({ focusScore: cameraScore, isCameraActive, isCalibrated, signals, isAway = false }: FocusDisplayProps) {
+  // Time on another tab or app counts as 0, with or without the camera.
+  const focusScore = isAway ? 0 : cameraScore;
+  const live = (isCameraActive && isCalibrated) || isAway;
   const { color, label } = tone(focusScore);
-  const status = !isCameraActive ? 'Turn on the camera to track focus' : !isCalibrated ? 'Getting to know your face' : label;
+  const status = isAway
+    ? 'Away on another tab or app'
+    : !isCameraActive ? 'Turn on the camera to track focus' : !isCalibrated ? 'Getting to know your face' : label;
 
   return (
     <section className="rounded-[1.5rem] border border-line bg-surface p-5" aria-label="Focus">
@@ -54,7 +59,7 @@ export default function FocusDisplay({ focusScore, isCameraActive, isCalibrated,
         <p className="text-ink-soft">{status}</p>
       </div>
 
-      {signals && live && (
+      {signals && live && !isAway && (
         <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
           {[
             ['Eyes open', signals.facePresent ? `${(signals.ear * 100).toFixed(0)}` : '--'],

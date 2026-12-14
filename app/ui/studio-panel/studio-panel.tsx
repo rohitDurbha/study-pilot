@@ -13,12 +13,15 @@ export interface StudioPanelProps {
   onAbsenceEnd?: (duration: number) => void;
   isContentLoaded?: boolean;
   currentSummaryText?: string;
+  /** The student is on another tab or app, so focus shows as 0. */
+  isAway?: boolean;
 }
 
 export default function StudioPanel({
   onFocusUpdate,
   onAbsenceStart,
   onAbsenceEnd,
+  isAway = false,
 }: StudioPanelProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hasAutoStarted = useRef(false);
@@ -132,7 +135,7 @@ export default function StudioPanel({
           <p className="px-4 py-3 text-xs text-ink-soft">The camera only runs in your browser. No video leaves this device.</p>
         </section>
 
-        <FocusDisplay focusScore={focusScore} isCameraActive={isCameraActive} isCalibrated={isCalibrated} signals={signals} />
+        <FocusDisplay focusScore={focusScore} isCameraActive={isCameraActive} isCalibrated={isCalibrated} signals={signals} isAway={isAway} />
         <FocusChart focusHistory={focusHistory} />
       </div>
     </div>

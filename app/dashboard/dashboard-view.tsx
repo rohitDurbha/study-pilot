@@ -14,7 +14,7 @@ import AgentCard from '@/app/ui/agent/agent-card';
 import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import SessionReport from '@/app/ui/session/session-report';
-import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
+import { predictFocus, ActivityTracker, focusWithActivity } from '@/app/lib/focus-detection';
 import { BackendError } from '@/app/services/backend-error';
 import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
@@ -199,37 +199,40 @@ export default function Dashboard() {
   const activityTrackerRef = useRef<ActivityTracker | null>(null);
   const [knowledgeGraph, setKnowledgeGraph] = useState<KnowledgeGraph | null>(null);
 
-  // Start activity tracker on mount
+  // Time on another tab or app counts as lost focus. The camera cannot see the
+  // screen, so the score drops to 0 straight away and the stretch is recorded
+  // as time away until the student is back on the page.
+  const awayRef = useRef(false);
+  const [isAwayFromPage, setIsAwayFromPage] = useState(false);
   useEffect(() => {
     const tracker = new ActivityTracker(60_000);
-    tracker.start();
     activityTrackerRef.current = tracker;
+    const recorder = recorderRef.current!;
 
-    tracker.on((state) => {
-      // Tab hidden = treat as absence
-      if (!state.isTabVisible) {
-        setIsAbsent(true);
-        recorderRef.current?.awayStart();
+    tracker.onAwayChange((away, state) => {
+      awayRef.current = away;
+      setIsAwayFromPage(away);
+      if (away) {
+        setFocusScore(0);
+        recorder.awayStart();
+        // A hidden tab also shows the "Still with us?" prompt for the return.
+        if (!state.isTabVisible) setIsAbsent(true);
+        void recorder.flush(true);
+      } else {
+        recorder.awayEnd();
       }
     });
+    tracker.start();
 
-    // Send waiting readings every minute and when the tab is hidden, and end
-    // the session when the page closes, so nothing is left open.
-    const recorder = recorderRef.current!;
+    // Send waiting readings every minute, and end the session when the page
+    // closes, so nothing is left open.
     const flushTimer = setInterval(() => void recorder.flush(), 60_000);
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden') void recorder.flush(true);
-      // The time away counts once the student is back on the page.
-      else recorder.awayEnd();
-    };
     const onPageHide = () => void recorder.finish(true);
-    document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('pagehide', onPageHide);
 
     return () => {
       tracker.stop();
       clearInterval(flushTimer);
-      document.removeEventListener('visibilitychange', onHidden);
       window.removeEventListener('pagehide', onPageHide);
     };
   }, []);
@@ -525,8 +528,12 @@ export default function Dashboard() {
   }, [currentSectionId, loadSection, handleContentTypeRequest]);
 
   // Focus tracking — detect sustained low focus
-  const handleFocusUpdate = useCallback((score: number) => {
+  const handleFocusUpdate = useCallback((cameraScore: number) => {
+    const score = focusWithActivity(cameraScore, activityTrackerRef.current?.getState());
     setFocusScore(score);
+    // While away the recorder counts the time as 0 itself, and no study tool
+    // should be suggested to a student who cannot see it.
+    if (awayRef.current) return;
     recorderRef.current?.noteFocus(score, currentSectionId);
 
     if (!contentLoaded || !documentId || !currentSectionId) return;
@@ -628,7 +635,8 @@ export default function Dashboard() {
   }, []);
   const handleAbsenceEnd = useCallback(() => {
     setIsAbsent(false);
-    recorderRef.current?.awayEnd();
+    // The camera seeing the student again does not end time on another tab or app.
+    if (!awayRef.current) recorderRef.current?.awayEnd();
     if (documentId && currentSectionId) {
       agentDistractionReturn(documentId, currentSectionId, currentSectionTitle)
         .then(action => setAgentMessage({ message: action.message, buttons: action.buttons || [] }))
@@ -801,6 +809,7 @@ export default function Dashboard() {
                 onAbsenceStart={handleAbsenceStart}
                 onAbsenceEnd={handleAbsenceEnd}
                 isContentLoaded={contentLoaded}
+                isAway={isAwayFromPage}
               />
             </div>
           </motion.div>

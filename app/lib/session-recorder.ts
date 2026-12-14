@@ -6,6 +6,9 @@
  * content switches made since the last batch. Time away from the screen (the
  * camera losing the student, a hidden tab, the "Still with us?" prompt) is
  * timed once even when several of those report it, and sent as a distraction.
+ * Once the camera has given a reading, time away also counts as a focus of 0,
+ * one reading for every `sampleMs` away, because the camera cannot see what
+ * the student is doing on another tab or app.
  *
  * The network is passed in, so the logic runs in tests without a browser.
  */
@@ -48,6 +51,8 @@ export interface RecorderOptions {
   batchSize?: number;
   /** Away stretches shorter than this are glances, not distractions. */
   minAwayMs?: number;
+  /** Most zero readings one stretch away adds, so a long absence fits in a batch. */
+  maxAwayReadings?: number;
   now?: () => number;
 }
 
@@ -58,17 +63,20 @@ export class SessionRecorder {
   private contentType: string = 'text';
   private lastSampleAt: number | null = null;
   private lastScore: number | null = null;
+  private lastSectionId: string | null = null;
   private awaySince: number | null = null;
   private sending: Promise<unknown> = Promise.resolve();
   private readonly sampleMs: number;
   private readonly batchSize: number;
   private readonly minAwayMs: number;
+  private readonly maxAwayReadings: number;
   private readonly now: () => number;
 
   constructor(private transport: SessionTransport, options: RecorderOptions = {}) {
     this.sampleMs = options.sampleMs ?? 15_000;
     this.batchSize = options.batchSize ?? 4;
     this.minAwayMs = options.minAwayMs ?? 3_000;
+    this.maxAwayReadings = options.maxAwayReadings ?? 40;
     this.now = options.now ?? Date.now;
   }
 
@@ -84,6 +92,7 @@ export class SessionRecorder {
     this.contentType = contentType;
     this.lastSampleAt = null;
     this.lastScore = null;
+    this.lastSectionId = null;
     this.awaySince = null;
   }
 
@@ -91,6 +100,7 @@ export class SessionRecorder {
   noteFocus(score: number, sectionId?: string | null): void {
     if (!this.sessionId || !Number.isFinite(score)) return;
     this.lastScore = score;
+    if (sectionId) this.lastSectionId = sectionId;
     // While away the camera reports no face, which is a distraction rather
     // than a reading of how well the student focuses.
     if (this.awaySince !== null) return;
@@ -119,6 +129,11 @@ export class SessionRecorder {
     this.contentType = contentType;
   }
 
+  /** Is a stretch away being timed? */
+  get isAway(): boolean {
+    return this.awaySince !== null;
+  }
+
   awayStart(): void {
     if (!this.sessionId || this.awaySince !== null) return;
     this.awaySince = this.now();
@@ -133,7 +148,28 @@ export class SessionRecorder {
     const seconds = Math.round(awayMs / 100) / 10;
     const sessionId = this.sessionId;
     this.queue(() => this.transport.sendDistraction(sessionId, seconds, keepalive));
+    this.recordAwayAsZero(awayMs);
     return seconds;
+  }
+
+  /**
+   * Time away lowers the average focus as well as counting as a distraction.
+   * Skipped without camera readings, where a run of zeros would be the only
+   * focus data and the report would read as no focus at all.
+   */
+  private recordAwayAsZero(awayMs: number): void {
+    if (this.lastScore === null) return;
+    const count = Math.min(this.maxAwayReadings, Math.max(1, Math.round(awayMs / this.sampleMs)));
+    for (let i = 0; i < count; i += 1) {
+      this.readings.push({
+        score: 0,
+        contentType: this.contentType,
+        ...(this.lastSectionId ? { sectionId: this.lastSectionId } : {}),
+      });
+    }
+    this.lastScore = 0;
+    this.lastSampleAt = this.now();
+    if (this.readings.length >= this.batchSize) void this.flush();
   }
 
   /** Send the waiting readings and switches. */
