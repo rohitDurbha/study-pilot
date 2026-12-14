@@ -60,7 +60,9 @@ import {
   agentWelcome,
   agentFocusDrop,
   agentDistractionReturn,
+  agentRecap,
 } from '@/app/services/agentService';
+import { welcomeBackMessage } from '@/app/lib/welcome-back';
 
 /**
  * Run a call for a document, and when it fails because this backend instance
@@ -214,6 +216,9 @@ export default function Dashboard() {
   // screen, so the score drops to 0 straight away and the stretch is recorded
   // as time away until the student is back on the page.
   const awayRef = useRef(false);
+  const lastAwaySecRef = useRef(0);
+  const sectionTitleRef = useRef('');
+  sectionTitleRef.current = currentSectionTitle;
   const [isAwayFromPage, setIsAwayFromPage] = useState(false);
 
   // Reminders call the student back from another tab or app during a session.
@@ -233,18 +238,30 @@ export default function Dashboard() {
     activityTrackerRef.current = tracker;
     const recorder = recorderRef.current!;
 
-    tracker.onAwayChange((away, state) => {
+    tracker.onAwayChange((away) => {
       awayRef.current = away;
       setIsAwayFromPage(away);
       remindersRef.current?.setAway(away);
       if (away) {
         setFocusScore(0);
         recorder.awayStart();
-        // A hidden tab also shows the "Still with us?" prompt for the return.
-        if (!state.isTabVisible) setIsAbsent(true);
         void recorder.flush(true);
-      } else {
-        recorder.awayEnd();
+        return;
+      }
+      // Back on the page. Say how long the student was away and offer a recap,
+      // which is only fetched if they ask, since it spends a model call.
+      const seconds = recorder.awayEnd();
+      const message = welcomeBackMessage(seconds, sectionTitleRef.current);
+      if (message && seconds !== null) {
+        lastAwaySecRef.current = seconds;
+        setAgentMessage({
+          message,
+          buttons: [
+            { label: 'Recap please', action: 'recap' },
+            { label: 'Take a break', action: 'take_break' },
+            { label: "I'm good", action: 'dismiss' },
+          ],
+        });
       }
     });
     tracker.start();
@@ -572,10 +589,30 @@ export default function Dashboard() {
       case 'review_previous':
         if (sectionsDataRef.current.length > 0) loadSection(sectionsDataRef.current[0].id);
         break;
+      case 'take_break':
+        setIsOnBreak(true);
+        break;
+      case 'recap': {
+        const docTitle = sources.find((s) => s.id === documentIdRef.current)?.filename ?? currentSectionTitle;
+        setAgentMessage({ message: 'Putting together a quick recap...', buttons: [] });
+        agentRecap({
+          documentTitle: docTitle,
+          sectionTitle: currentSectionTitle,
+          summaryText: summaryTextRef.current,
+          contentType: currentContentType,
+          absenceDurationSec: lastAwaySecRef.current,
+        })
+          .then((recap) => setAgentMessage({ message: recap, buttons: [] }))
+          .catch((err) => setAgentMessage({
+            message: err instanceof BackendError ? err.message : 'The recap could not be written just now. Your place is saved, so carry on whenever you are ready.',
+            buttons: [],
+          }));
+        break;
+      }
       case 'dismiss':
         break;
     }
-  }, [currentSectionId, loadSection, handleContentTypeRequest]);
+  }, [currentSectionId, currentSectionTitle, currentContentType, sources, loadSection, handleContentTypeRequest]);
 
   // Focus tracking — detect sustained low focus
   const handleFocusUpdate = useCallback((cameraScore: number) => {

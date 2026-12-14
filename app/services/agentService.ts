@@ -89,3 +89,31 @@ export async function getChatHistory(sessionId: string) {
   if (!res.ok) throw new Error('Failed to load chat history');
   return res.json();
 }
+
+export interface RecapRequest {
+  documentTitle: string;
+  sectionTitle: string;
+  summaryText: string;
+  contentType: string;
+  absenceDurationSec: number;
+}
+
+/** A short model-written recap of where the student was. Spends one model call. */
+export async function agentRecap(request: RecapRequest): Promise<string> {
+  const res = await fetch(`${BACKEND_API_URL}/api/agent/recap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      documentTitle: request.documentTitle,
+      // The backend keeps only the first 2,000 characters, so send no more.
+      summaryText: request.summaryText.slice(0, 2000),
+      contentType: request.contentType,
+      lastSection: request.sectionTitle,
+      absenceDurationSec: Math.round(request.absenceDurationSec),
+    }),
+  });
+  if (!res.ok) throw await backendError(res, 'write a recap');
+  const body = (await res.json()) as { recap?: unknown };
+  if (typeof body.recap !== 'string' || !body.recap.trim()) throw new Error('The recap came back empty');
+  return body.recap.trim();
+}
