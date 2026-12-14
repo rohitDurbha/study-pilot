@@ -1,7 +1,10 @@
 // Walks a student's path through the dashboard in headless Chromium: upload a
 // note through the upload dialog, open every study tab, move to the next
 // section, ask the assistant a question, then upload a second note and read
-// it, and end the study session and check its report. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
+// it, and end the study session and check its report. It then leaves for
+// another tab and checks that the focus score drops to 0, that one reminder
+// is sent after 20 seconds, that a refused permission flashes the tab title
+// and badges the favicon instead, and that a recap is offered on return. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
 // on a tab that never draws its content. The HTTP study check in
 // backend/live_check.py calls the same routes but cannot see what the
 // dashboard sends, and the first walk found that a second upload failed and
@@ -74,6 +77,40 @@ export function isIgnoredConsole(text) {
   return IGNORED_CONSOLE.some((pattern) => pattern.test(text));
 }
 
+/**
+ * Runs in the page before any of its scripts. Headless Chromium has no
+ * notification centre and never hides its only tab, so the walk replaces the
+ * Notification API with one that records what it is asked to show, and lets
+ * the walk hide and show the tab.
+ */
+export function installReminderStub() {
+  const state = { hidden: false, permission: 'default', shown: [] };
+  window.__walk = state;
+  class WalkNotification {
+    static get permission() {
+      return state.permission;
+    }
+    static async requestPermission() {
+      if (state.permission === 'default') state.permission = 'granted';
+      return state.permission;
+    }
+    constructor(title, options = {}) {
+      state.shown.push({ title, body: options.body || '', tag: options.tag || '' });
+    }
+    close() {}
+  }
+  window.Notification = WalkNotification;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (state.hidden ? 'hidden' : 'visible') });
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => state.hidden });
+}
+
+async function setTabHidden(page, hidden) {
+  await page.evaluate((value) => {
+    window.__walk.hidden = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
 function shownLocator(page, shows) {
   if (shows.selector) return page.locator(shows.selector).first();
   if (shows.role) return page.getByRole(shows.role, { name: shows.label, exact: true });
@@ -97,6 +134,7 @@ async function main() {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await page.addInitScript(installReminderStub);
   const pageErrors = [];
   const responses = [];
   const failedRequests = [];
@@ -189,6 +227,48 @@ async function main() {
       const started = page.waitForResponse((r) => r.url().endsWith('/api/sessions') && r.request().method() === 'POST', { timeout: 30000 });
       await report.getByRole('button', { name: 'Keep studying' }).click();
       if ((await started).status() !== 200) throw new Error('no fresh session started after the report');
+    });
+    await step('leaving the tab drops focus to 0 and sends one reminder', async () => {
+      // The page offers reminders once a session starts, and turning them on
+      // asks the (stubbed) browser, which grants them.
+      await page.getByRole('button', { name: 'Turn on reminders' }).click({ timeout: 15000 });
+      await setTabHidden(page, true);
+      await page.getByText('Away on another tab or app').first().waitFor({ timeout: 5000 });
+      await page.waitForTimeout(21000);
+      const shown = await page.evaluate(() => window.__walk.shown);
+      if (shown.length !== 1 || !/paused/.test(shown[0].title) || !shown[0].title.includes('photosynthesis')) {
+        throw new Error(`expected one reminder naming the material, saw ${JSON.stringify(shown)}`);
+      }
+    });
+    await step('coming back offers a recap', async () => {
+      await setTabHidden(page, false);
+      await page.getByText(/You were away for/).first().waitFor({ timeout: 5000 });
+      const recap = page.waitForResponse((res) => res.url().endsWith('/api/agent/recap'), { timeout: 60000 });
+      await page.getByRole('button', { name: 'Recap please' }).click();
+      const res = await recap;
+      if (res.status() !== 200) throw new Error(`POST /api/agent/recap answered ${res.status()}`);
+      const { recap: text } = await res.json();
+      await page.getByRole('status').filter({ hasText: text.trim().slice(0, 40) }).first().waitFor({ timeout: 10000 });
+      const shown = await page.evaluate(() => window.__walk.shown.length);
+      if (shown !== 1) throw new Error(`${shown} reminders were sent, expected 1`);
+    });
+    await step('a refused permission flashes the title and badges the icon instead', async () => {
+      await page.evaluate(() => { window.__walk.permission = 'denied'; });
+      await setTabHidden(page, true);
+      await page.waitForTimeout(21000);
+      const badged = await page.evaluate(() => ({
+        badge: Boolean(document.querySelector('link[data-reminder-badge]')),
+        shown: window.__walk.shown.length,
+      }));
+      await page.waitForFunction(() => document.title.startsWith('(1) '), null, { timeout: 3000 });
+      if (!badged.badge || badged.shown !== 1) throw new Error(`badge ${badged.badge}, notifications ${badged.shown}`);
+      await setTabHidden(page, false);
+      const cleared = await page.evaluate(() => ({
+        badge: Boolean(document.querySelector('link[data-reminder-badge]')),
+        title: document.title,
+      }));
+      if (cleared.badge || cleared.title.startsWith('(1) ')) throw new Error(`the tab still calls for attention: ${JSON.stringify(cleared)}`);
+      await page.getByRole('button', { name: "I'm good" }).first().click();
     });
     const loseData = (process.env.LOSE_DATA_COMMAND || '').trim();
     if (loseData) {

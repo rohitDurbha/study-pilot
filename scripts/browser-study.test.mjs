@@ -55,3 +55,30 @@ describe('reportShowsSwitches', () => {
     expect(reportShowsSwitches('Session report', 1)).toBe(false);
   });
 });
+
+describe('installReminderStub', () => {
+  it('records notifications, grants a first request and lets the walk hide the tab', async () => {
+    const { installReminderStub } = await import('./browser-study.mjs');
+    const doc = {};
+    const win = {};
+    const saved = { window: globalThis.window, document: globalThis.document };
+    globalThis.window = win;
+    globalThis.document = doc;
+    try {
+      installReminderStub();
+      expect(win.Notification.permission).toBe('default');
+      expect(await win.Notification.requestPermission()).toBe('granted');
+      new win.Notification('Paused', { body: 'Come back', tag: 't' });
+      expect(win.__walk.shown).toEqual([{ title: 'Paused', body: 'Come back', tag: 't' }]);
+      expect(doc.visibilityState).toBe('visible');
+      win.__walk.hidden = true;
+      expect(doc.visibilityState).toBe('hidden');
+      expect(doc.hidden).toBe(true);
+      win.__walk.permission = 'denied';
+      expect(await win.Notification.requestPermission()).toBe('denied');
+    } finally {
+      globalThis.window = saved.window;
+      globalThis.document = saved.document;
+    }
+  });
+});
