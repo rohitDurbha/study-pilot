@@ -297,6 +297,11 @@ def upload_note(base, request=http_request, post_file=multipart_upload, clock=ti
             "SQLite in /tmp, so a request that reaches another instance cannot see the document "
             "until Turso is set up."
         )
+    else:
+        kinds = [s.get("kind") for s in (stored or {}).get("sections") or []]
+        print(f"Section kinds {kinds}")
+        if not kinds or not all(kinds):
+            problems.append(f"GET /api/sections/{doc_id} gave the section kinds {kinds}, so the study tools lose the kind of material")
 
     start = clock()
     status, _, indexed = request(f"{base}/api/rag/reindex/{doc_id}", method="POST", timeout=300)

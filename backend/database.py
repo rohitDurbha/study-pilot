@@ -1,7 +1,9 @@
+import logging
 import os
 from urllib.parse import urlsplit
 from datetime import datetime
-from sqlalchemy import create_engine, event, make_url, Column, String, Text, Float, Integer, DateTime, JSON, ForeignKey, LargeBinary
+from sqlalchemy import create_engine, event, inspect, make_url, text, Column, String, Text, Float, Integer, DateTime, JSON, ForeignKey, LargeBinary
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
 import web_config
@@ -142,6 +144,8 @@ class DocumentSection(Base):
     prerequisites = Column(JSON)  # Section IDs or concept IDs needed first
     section_order = Column(Integer)
     estimated_read_min = Column(Float, default=3)
+    kind = Column(String)  # One of study_kinds.KINDS, empty on rows from before it was stored
+    level = Column(String)  # One of study_kinds.LEVELS
     created_at = Column(DateTime, default=datetime.utcnow)
 
     document = relationship("Document", back_populates="sections")
@@ -335,5 +339,34 @@ class DeletedDocument(Base):
     deleted_at = Column(DateTime, default=datetime.utcnow)
 
 
+# Columns added to tables that already exist in hosted databases. create_all
+# only creates missing tables, so these are added one by one.
+ADDED_COLUMNS = (("document_sections", "kind"), ("document_sections", "level"))
+
+
+def add_missing_columns(engine) -> list[str]:
+    """Add the columns an older database lacks and return their names."""
+    added = []
+    existing = {}
+    for table, column in ADDED_COLUMNS:
+        if table not in existing:
+            existing[table] = {c["name"] for c in inspect(engine).get_columns(table)}
+        if column in existing[table]:
+            continue
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR"))
+            added.append(f"{table}.{column}")
+        except (DBAPIError, ValueError):
+            # Another function instance can add it between the look and the
+            # change, and libsql reports that as a ValueError.
+            if column not in {c["name"] for c in inspect(engine).get_columns(table)}:
+                raise
+    if added:
+        logging.info("Added columns %s", ", ".join(added))
+    return added
+
+
 # Create all tables
 Base.metadata.create_all(engine)
+add_missing_columns(engine)

@@ -76,6 +76,9 @@ def agent_chat():
                 session_duration_min=context.get("sessionDurationMin", 0),
                 knowledge_graph=context.get("knowledgeGraph"),
                 quiz_performance=context.get("quizPerformance"),
+                section_kind=context.get("sectionKind"),
+                section_level=context.get("sectionLevel"),
+                audience=context.get("audience"),
             )
             response_text = result["response"]
             sources = result["sources"]
@@ -91,6 +94,9 @@ def agent_chat():
                 session_duration_min=context.get("sessionDurationMin", 0),
                 knowledge_graph=context.get("knowledgeGraph"),
                 quiz_performance=context.get("quizPerformance"),
+                section_kind=context.get("sectionKind"),
+                section_level=context.get("sectionLevel"),
+                audience=context.get("audience"),
             )
 
         if session_id:
@@ -135,6 +141,7 @@ def agent_recap():
             last_content_type=data.get("contentType", "text"),
             last_section_context=data.get("lastSection", ""),
             absence_duration_sec=data.get("absenceDurationSec", 0),
+            audience=data.get("audience"),
         )
 
         return jsonify({"recap": recap})

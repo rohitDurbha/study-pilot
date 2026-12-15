@@ -4,7 +4,8 @@
 // it, and end the study session and check its report. It then leaves for
 // another tab and checks that the focus score drops to 0, that one reminder
 // is sent after 20 seconds, that a refused permission flashes the tab title
-// and badges the favicon instead, and that a recap is offered on return. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
+// and badges the favicon instead, and that a recap is offered on return. Last it uploads a programming note and a recipe, and
+// checks the kind tag, code on a flashcard and the ordering game. It fails on uncaught page errors, on any 4xx or 5xx from the backend and
 // on a tab that never draws its content. The HTTP study check in
 // backend/live_check.py calls the same routes but cannot see what the
 // dashboard sends, and the first walk found that a second upload failed and
@@ -45,6 +46,9 @@ export const NOTE = `# Photosynthesis
 Plants capture light with chlorophyll. The light reactions make ATP and NADPH,
 and the Calvin cycle uses them to fix carbon dioxide into sugar.
 `;
+
+/** The recipe's steps in order, as backend/fake_model_server.py answers them. */
+const RECIPE_STEPS = ['Mix the dough', 'Let it rise', 'Shape the loaf', 'Bake it'];
 
 /** True when a request went to the site or its backend rather than a CDN. */
 export function isOurs(url, site, backend) {
@@ -125,9 +129,14 @@ async function main() {
     return 2;
   }
   const folder = mkdtempSync(join(tmpdir(), 'study-walk-'));
-  const notes = ['photosynthesis.md', 'photosynthesis-again.md'].map((name) => {
+  const notes = [
+    ['photosynthesis.md', NOTE],
+    ['photosynthesis-again.md', NOTE],
+    ['loops.md', '# Loops\n\nA Python for loop repeats its body.\n'],
+    ['bread.md', '# Bread\n\nA recipe. Mix the dough, let it rise, shape the loaf and bake it.\n'],
+  ].map(([name, text]) => {
     const path = join(folder, name);
-    writeFileSync(path, NOTE);
+    writeFileSync(path, text);
     return path;
   });
 
@@ -304,6 +313,32 @@ async function main() {
         }
       });
     }
+    // Last, because the step above expects exactly two notes.
+    await step('a programming note is tagged and its cards show code for the chosen reader', async () => {
+      await page.getByLabel('Write for').selectOption('high_school');
+      await upload(notes[2]);
+      await page.getByRole('button', { name: /Loops in Python.*Programming/ }).waitFor({ timeout: 10000 });
+      const asked = page.waitForRequest((req) => req.url().endsWith('/generate-flashcards'), { timeout: 30000 });
+      await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+      const { audience } = (await asked).postDataJSON();
+      if (audience !== 'high_school') throw new Error(`the flashcards were asked for with audience ${audience}`);
+      const code = page.locator('code', { hasText: 'for i in range(3):' }).first();
+      await code.waitFor({ timeout: 30000 });
+      if (!(await code.innerText()).includes('\n')) throw new Error('the code lost its line breaks');
+    });
+    await step('the steps of a recipe can be put back in order', async () => {
+      await upload(notes[3]);
+      await page.getByRole('button', { name: 'Game', exact: true }).click();
+      await page.getByText('Put the steps in order.').waitFor({ timeout: 30000 });
+      const chips = await page.locator('button[aria-pressed][draggable]').allInnerTexts();
+      if (chips.join() === RECIPE_STEPS.join()) throw new Error('the steps are already in order');
+      for (const [i, name] of RECIPE_STEPS.entries()) {
+        await page.getByRole('button', { name, exact: true }).click();
+        await page.getByText(`Step ${i + 1}`, { exact: true }).click();
+      }
+      await page.getByRole('button', { name: 'Submit', exact: true }).click();
+      await page.getByText(/You matched\s+4\s+of 4/).waitFor({ timeout: 10000 });
+    });
   } catch (err) {
     steps.push({ name: 'loading the dashboard', ok: false, detail: err.message.split('\n')[0] });
   }

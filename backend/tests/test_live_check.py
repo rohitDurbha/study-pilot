@@ -256,7 +256,7 @@ def answer_clean_up(path, method):
     return None
 
 
-def upload_backend(upload_status=200, sections_status=200, reindex=None):
+def upload_backend(upload_status=200, sections_status=200, reindex=None, kind="science"):
     reindex = {"chunks_indexed": 2, "sections": 1} if reindex is None else reindex
     posted = []
 
@@ -268,7 +268,7 @@ def upload_backend(upload_status=200, sections_status=200, reindex=None):
 
     def request(url, method="GET", headers=None, timeout=60, body=None):
         if url.endswith("/api/sections/doc-1"):
-            return sections_status, {}, {"sections": []}
+            return sections_status, {}, {"sections": [{"id": "section-1", "kind": kind}]}
         if url.endswith("/api/rag/reindex/doc-1") and method == "POST":
             return (200 if reindex.get("chunks_indexed") else 500), {}, reindex
         cleaned = answer_clean_up(url.split("/backend", 1)[-1], method)
@@ -295,6 +295,13 @@ def test_upload_check_stores_a_note_reads_it_back_and_indexes_it(capsys):
     deleted = [url.rsplit("/", 1)[1] for method, url in request.calls if method == "DELETE"]
     assert deleted == ["doc-old", "doc-1"]
     assert "Upload check passed" in capsys.readouterr().out
+
+
+def test_upload_check_fails_when_sections_come_back_without_a_kind(capsys):
+    request, post_file = upload_backend(kind=None)
+
+    assert live_check.upload({"SITE_URL": "https://site.vercel.app"}, request=request, post_file=post_file) == 1
+    assert "section kinds [None]" in capsys.readouterr().out
 
 
 def test_upload_check_reports_each_failure(capsys):
@@ -343,7 +350,7 @@ def study_backend(formats=None, chat=None, session_status=200, reused_ids=None, 
         calls.append((method, url, body))
         path = url.split("/backend", 1)[1]
         if path == "/api/sections/doc-1":
-            return 200, {}, {"sections": []}
+            return 200, {}, {"sections": [{"id": "section-1", "kind": "science"}]}
         if path == "/api/rag/reindex/doc-1":
             return 200, {}, {"chunks_indexed": 3}
         if path == "/api/sessions":

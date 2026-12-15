@@ -26,6 +26,8 @@ export interface CachedSection {
   estimated_read_min?: number;
   status: string;
   quiz_score: number | null;
+  kind?: string;
+  level?: string;
 }
 
 export interface CachedDocument {
@@ -121,6 +123,8 @@ export function toCachedDocument(
       estimated_read_min: s.estimated_read_min,
       status: typeof s.status === 'string' ? s.status : 'not_started',
       quiz_score: s.quiz_score ?? null,
+      kind: s.kind,
+      level: s.level,
     })),
   };
 }

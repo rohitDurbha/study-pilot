@@ -4,9 +4,30 @@
  * into dollar signs before rendering.
  */
 
-/** Rewrite \( \), \[ \] and display environments as $ and $$ math. */
+// A fenced block (closed or not) or inline code.
+const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]+`)/;
+
+/** Apply a change to everything except code, where a dollar or a bracket is just code. */
+function outsideCode(text: string, change: (part: string) => string): string {
+  return text.split(CODE).map((part, i) => (i % 2 === 1 ? part : change(part))).join('');
+}
+
+/** True when short text holds math, code or bold, and plain text would show the marks. */
+export function needsMarkdown(text: string): boolean {
+  return /[$\\`]|\*\*/.test(text);
+}
+
+/** Keep "1. First step" as it is written, because inline text cannot hold a list. */
+export function keepLineNumbers(text: string): string {
+  return outsideCode(text, (part) => part.replace(/^(\s*\d+)([.)])(?=\s)/gm, '$1\\$2').replace(/^(\s*)([-*+])(?=\s)/gm, '$1\\$2'));
+}
+
+/** Rewrite \( \), \[ \] and display environments as $ and $$ math, leaving code alone. */
 export function normalizeMath(text: string): string {
-  if (!text) return '';
+  return text ? outsideCode(text, normalizeProse) : '';
+}
+
+function normalizeProse(text: string): string {
   let out = text
     // Display math first, so its delimiters are not read as inline ones.
     .replace(/\\\[([\s\S]+?)\\\]/g, (_, body: string) => `\n\n$$\n${body.trim()}\n$$\n\n`)

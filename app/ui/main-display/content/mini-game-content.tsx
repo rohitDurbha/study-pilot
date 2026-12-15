@@ -6,6 +6,7 @@ import { RotateCcw } from 'lucide-react';
 import type { MiniGameData } from '@/app/lib/api-types';
 import { Confetti, CountUp } from '../../celebrate';
 import { bouncy, spring } from '../../motion';
+import { shuffled } from '@/app/lib/shuffle';
 import MathText from '../../math-text';
 
 interface MiniGameContentProps {
@@ -22,6 +23,8 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [hoverSlot, setHoverSlot] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  // Chips in the order of their places would give the answers away.
+  const [chips, setChips] = useState(() => shuffled(data?.challenges ?? []));
 
   if (!data || !data.challenges || data.challenges.length === 0) {
     return <p className="mt-20 text-ink-soft">No game came back for this section. Try the Game tab again.</p>;
@@ -29,7 +32,8 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
 
   const challenges = data.challenges;
   const used = new Set(Object.values(placed));
-  const tray = challenges.filter((c) => !used.has(c.task));
+  const inOrder = challenges.every((c) => c.uiType === 'order');
+  const tray = chips.filter((c) => !used.has(c.task));
   const allPlaced = Object.keys(placed).length === challenges.length;
   const score = challenges.filter((c) => placed[c.solution] === c.task).length;
 
@@ -57,12 +61,17 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
     setPlaced({});
     setPicked(null);
     setSubmitted(false);
+    setChips(shuffled(challenges));
   };
 
   return (
     <div className="relative w-full max-w-4xl">
       <h2 className="text-center text-2xl tracking-tight text-ink">{data.title}</h2>
-      <p className="mt-1 text-center text-sm text-ink-soft">Drag an answer onto its question, or tap an answer and then tap a question.</p>
+      <p className="mt-1 text-center text-sm text-ink-soft">
+        {inOrder
+          ? 'Put the steps in order. Drag a step onto its place, or tap a step and then tap a place.'
+          : 'Drag an answer onto its question, or tap an answer and then tap a question.'}
+      </p>
 
       <LayoutGroup>
         <div className="sticky top-0 z-10 mt-6 rounded-[1.5rem] border border-line bg-surface/90 p-4 backdrop-blur">

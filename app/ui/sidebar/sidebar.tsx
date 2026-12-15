@@ -1,12 +1,13 @@
 'use client';
 
-import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2, Flag, Bell } from 'lucide-react';
+import { FileText, Sun, Moon, Pencil, Check, X, Plus, Trash2, Flag, Bell, GraduationCap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import SectionProgressList, { SectionInfo } from './section-progress';
 import KnowledgeGraphMini from './knowledge-graph-mini';
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import type { KnowledgeGraph } from '@/app/lib/api-types';
+import { AUDIENCES, DEFAULT_AUDIENCE, toAudience, type Audience } from '@/app/lib/study-kinds';
 import { spring } from '../motion';
 
 export interface SavedSource {
@@ -31,6 +32,9 @@ interface SidebarProps {
   /** Reminders when the student leaves for another tab or app. */
   remindersOn?: boolean;
   onRemindersChange?: (on: boolean) => void;
+  /** Who new study material is written for. */
+  audience?: Audience;
+  onAudienceChange?: (audience: Audience) => void;
 }
 
 function Wordmark() {
@@ -99,6 +103,8 @@ export default function Sidebar({
   endingSession = false,
   remindersOn = true,
   onRemindersChange,
+  audience = DEFAULT_AUDIENCE,
+  onAudienceChange,
 }: SidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -173,6 +179,28 @@ export default function Sidebar({
             className="relative h-5 w-9 flex-shrink-0 rounded-full bg-line transition-colors peer-checked:bg-sky peer-focus-visible:ring-2 peer-focus-visible:ring-sky after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-surface after:transition-transform peer-checked:after:translate-x-4"
           />
         </label>
+      )}
+
+      {onAudienceChange && (
+        <div className="mt-1 px-4 py-2 text-sm text-ink-soft">
+          <label className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 whitespace-nowrap">
+              <GraduationCap className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+              Write for
+            </span>
+            <select
+              value={audience}
+              onChange={(e) => onAudienceChange(toAudience(e.target.value))}
+              aria-describedby="sp-audience-note"
+              className="min-w-0 rounded-xl border border-line bg-surface px-2 py-1.5 text-sm text-ink focus:border-sky focus:outline-none"
+            >
+              {AUDIENCES.map((a) => (
+                <option key={a.value} value={a.value}>{a.label}</option>
+              ))}
+            </select>
+          </label>
+          <p id="sp-audience-note" className="mt-1 text-xs text-ink-faint">Used for new uploads, study tools and answers.</p>
+        </div>
       )}
 
       {sources.length > 0 && (

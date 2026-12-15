@@ -63,6 +63,7 @@ import {
   agentRecap,
 } from '@/app/services/agentService';
 import { welcomeBackMessage } from '@/app/lib/welcome-back';
+import { DEFAULT_AUDIENCE, readAudience, writeAudience, type Audience } from '@/app/lib/study-kinds';
 
 /**
  * Run a call for a document, and when it fails because this backend instance
@@ -227,6 +228,15 @@ export default function Dashboard() {
   const remindersRef = useRef<FocusReminders | null>(null);
   const [remindersOn, setRemindersOn] = useState(true);
   const [offerReminders, setOfferReminders] = useState(false);
+
+  // Who the study tools write for, remembered in this browser.
+  const [audience, setAudience] = useState<Audience>(DEFAULT_AUDIENCE);
+  useEffect(() => setAudience(readAudience(browserStore())), []);
+  const chooseAudience = useCallback((next: Audience) => {
+    setAudience(next);
+    writeAudience(browserStore(), next);
+  }, []);
+
   useEffect(() => {
     remindersRef.current = new FocusReminders(browserReminderEnvironment());
     setRemindersOn(readReminderPref(browserStore()) !== 'off');
@@ -321,7 +331,7 @@ export default function Dashboard() {
 
       setSections(secs.map((s) => ({
         id: s.id, title: s.title, order: s.order,
-        status: s.status || 'not_started', quiz_score: s.quiz_score, concepts: s.concepts || [],
+        status: s.status || 'not_started', quiz_score: s.quiz_score, concepts: s.concepts || [], kind: s.kind,
       })));
       sectionsDataRef.current = secs;
 
@@ -416,7 +426,7 @@ export default function Dashboard() {
     setAgentMessage(null);
 
     try {
-      const response = await sendFile(file, `${BACKEND_API_URL}/upload`);
+      const response = await sendFile(file, `${BACKEND_API_URL}/upload`, { audience });
       const result: UploadReply = await response.json();
 
       if (result.data?.sections) {
@@ -426,7 +436,7 @@ export default function Dashboard() {
         setDocumentId(docId);
         setSections(secs.map((s) => ({
           id: s.id, title: s.title, order: s.order,
-          status: s.status || 'not_started', quiz_score: null, concepts: s.concepts || [],
+          status: s.status || 'not_started', quiz_score: null, concepts: s.concepts || [], kind: s.kind,
         })));
         sectionsDataRef.current = secs;
         setKnowledgeGraph(result.data.knowledge_graph ?? null);
@@ -468,7 +478,7 @@ export default function Dashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [loadSection, setDocumentId, openSession]);
+  }, [loadSection, setDocumentId, openSession, audience]);
 
   // Handle content type switch (from tabs)
   const handleContentTypeRequest = useCallback(async (type: string) => {
@@ -492,12 +502,17 @@ export default function Dashboard() {
     setIsLoading(true);
     setCurrentContentType(type);
     try {
+      const section = sectionsDataRef.current.find((s) => s.id === currentSectionId);
+      const request = {
+        text: summaryTextRef.current, documentId, sectionId: currentSectionId,
+        kind: section?.kind, level: section?.level, audience,
+      };
       let generated: ContentData | null = null;
       switch (type) {
-        case 'flipcard': generated = await generateFlashcards(summaryTextRef.current, documentId, currentSectionId); break;
-        case 'quiz': generated = await generateQuiz(summaryTextRef.current, documentId, currentSectionId); break;
-        case 'mindmap': generated = await generateMindmap(summaryTextRef.current, documentId, currentSectionId); break;
-        case 'mini-game': generated = await generateMiniGame(summaryTextRef.current, documentId, currentSectionId); break;
+        case 'flipcard': generated = await generateFlashcards(request); break;
+        case 'quiz': generated = await generateQuiz(request); break;
+        case 'mindmap': generated = await generateMindmap(request); break;
+        case 'mini-game': generated = await generateMiniGame(request); break;
       }
       if (generated) {
         setCurrentData(generated);
@@ -512,7 +527,7 @@ export default function Dashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [currentSectionId, documentId, currentContentType]);
+  }, [currentSectionId, documentId, currentContentType, audience]);
 
   // Handle quiz completion → update section progress
   const handleQuizComplete = useCallback((score: number, total: number) => {
@@ -601,6 +616,7 @@ export default function Dashboard() {
           summaryText: summaryTextRef.current,
           contentType: currentContentType,
           absenceDurationSec: lastAwaySecRef.current,
+          audience,
         })
           .then((recap) => setAgentMessage({ message: recap, buttons: [] }))
           .catch((err) => setAgentMessage({
@@ -612,7 +628,7 @@ export default function Dashboard() {
       case 'dismiss':
         break;
     }
-  }, [currentSectionId, currentSectionTitle, currentContentType, sources, loadSection, handleContentTypeRequest]);
+  }, [currentSectionId, currentSectionTitle, currentContentType, sources, audience, loadSection, handleContentTypeRequest]);
 
   // Focus tracking — detect sustained low focus
   const handleFocusUpdate = useCallback((cameraScore: number) => {
@@ -778,6 +794,7 @@ export default function Dashboard() {
   }, [loadSection]);
 
   const closeRail = () => setRailOpen(false);
+  const currentSection = sectionsDataRef.current.find((s) => s.id === currentSectionId);
   // The focus panel only shows from md up, so below that the chat sits in the corner.
   const chatRight = !isWide || !showStudio ? 20 : studioMinimized ? 268 : 340;
 
@@ -814,6 +831,8 @@ export default function Dashboard() {
           endingSession={endingSession}
           remindersOn={remindersOn}
           onRemindersChange={(on) => void chooseReminders(on)}
+          audience={audience}
+          onAudienceChange={chooseAudience}
         />
       </div>
 
@@ -976,6 +995,9 @@ export default function Dashboard() {
           distractionCount: 0,
           sessionDurationMin: 0,
           knowledgeGraph,
+          sectionKind: currentSection?.kind,
+          sectionLevel: currentSection?.level,
+          audience,
         }}
         onCommand={handleChatCommand}
         onScrollToSection={(sectionId: string) => loadSection(sectionId)}

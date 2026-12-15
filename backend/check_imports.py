@@ -27,6 +27,8 @@ MODULES = [
     "llm",
     "model_budget",
     "embeddings",
+    "study_kinds",
+    "study_prompts",
     "database",
     "agent_engine",
     "document_processor",

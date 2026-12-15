@@ -3,6 +3,7 @@
 import { BACKEND_API_URL } from '@/app/lib/constants';
 import { backendError } from '@/app/services/backend-error';
 import type { KnowledgeGraph, QuizPerformance } from '@/app/lib/api-types';
+import type { Audience } from '@/app/lib/study-kinds';
 
 export interface AgentContext {
   documentTitle: string;
@@ -13,6 +14,9 @@ export interface AgentContext {
   sessionDurationMin: number;
   knowledgeGraph?: KnowledgeGraph | null;
   quizPerformance?: QuizPerformance;
+  sectionKind?: string;
+  sectionLevel?: string;
+  audience?: Audience;
 }
 
 // Agent decision endpoints (deterministic, no LLM)
@@ -96,6 +100,7 @@ export interface RecapRequest {
   summaryText: string;
   contentType: string;
   absenceDurationSec: number;
+  audience: Audience;
 }
 
 /** A short model-written recap of where the student was. Spends one model call. */
@@ -110,6 +115,7 @@ export async function agentRecap(request: RecapRequest): Promise<string> {
       contentType: request.contentType,
       lastSection: request.sectionTitle,
       absenceDurationSec: Math.round(request.absenceDurationSec),
+      audience: request.audience,
     }),
   });
   if (!res.ok) throw await backendError(res, 'write a recap');

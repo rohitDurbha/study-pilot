@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mathForSpeech, normalizeMath } from './math';
+import { keepLineNumbers, mathForSpeech, needsMarkdown, normalizeMath } from './math';
 
 describe('normalizeMath', () => {
   it('turns \\( \\) into inline dollar math', () => {
@@ -17,6 +17,24 @@ describe('normalizeMath', () => {
   it('leaves dollar math alone and keeps prices as plain text', () => {
     expect(normalizeMath('Area is $\\pi r^2$ here')).toBe('Area is $\\pi r^2$ here');
     expect(normalizeMath('It costs $5 a month')).toBe('It costs \\$5 a month');
+  });
+});
+
+describe('code in study text', () => {
+  it('is left alone while the text around it is still normalized', () => {
+    const code = '```bash\necho $5 \\(x\\)\n```';
+    expect(normalizeMath(`Costs $5.\n\n${code}\n\nand \\(y\\)`)).toBe(`Costs \\$5.\n\n${code}\n\nand $y$`);
+    expect(normalizeMath('Run `echo $1` now')).toBe('Run `echo $1` now');
+  });
+
+  it('keeps numbered steps as written, but not inside code', () => {
+    expect(keepLineNumbers('1. Factor\n2. Solve\n- check')).toBe('1\\. Factor\n2\\. Solve\n\\- check');
+    expect(keepLineNumbers('```\n1. x\n```')).toBe('```\n1. x\n```');
+  });
+
+  it('asks for markdown only when there is something to draw', () => {
+    expect(['$x$', '`a`', 'a **b** c'].every(needsMarkdown)).toBe(true);
+    expect(['Compro una ____ roja.', '2 * 3 = 6', 'plain'].some(needsMarkdown)).toBe(false);
   });
 });
 

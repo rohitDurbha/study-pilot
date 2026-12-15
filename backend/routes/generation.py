@@ -6,11 +6,14 @@ quizzes, mind maps and mini games for a document or one of its sections.
 
 import logging
 import uuid
+from dataclasses import dataclass
 
 from flask import Blueprint, jsonify, request
 
 import database
 import prompt_limits
+import study_kinds
+import study_prompts
 from database import Document, DocumentSection, SectionProgress
 from routes.common import ask_llm, error_reply, extract_json, get_cached_content, json_body, save_content_cache
 from web_config import UploadRejected, classify_upload
@@ -18,30 +21,88 @@ from web_config import UploadRejected, classify_upload
 generation_bp = Blueprint("generation", __name__)
 
 
-def study_text(data: dict, document_id, section_id):
-    """The text to study and whether it is the stored section's own text.
+@dataclass(frozen=True)
+class StudyRequest:
+    """What one generation request studies, and for whom."""
+
+    text: str
+    stored: bool  # the text is the stored section's own, so the reply may be cached
+    document_id: str | None = None
+    section_id: str | None = None
+    kind: str = study_kinds.GENERAL
+    level: str = study_kinds.INTERMEDIATE
+    audience: str = study_kinds.DEFAULT_AUDIENCE
+
+    def cache_type(self, content_type: str) -> str:
+        """The name this content is cached under. Each audience gets its own copy."""
+        if self.audience == study_kinds.DEFAULT_AUDIENCE:
+            return content_type
+        return f"{content_type}:{self.audience}"
+
+    def prompt(self, build) -> str:
+        return build(self.text, self.kind, self.level, self.audience)
+
+
+def study_request(data: dict) -> StudyRequest:
+    """Read the text to study, its kind and the audience from a request.
 
     The dashboard sends the section text along with its ids. When that
-    section is stored for that document, its stored text is used, so a
-    request cannot put content made from other text into the shared cache
-    that every student of the document reads. Otherwise the sent text is
-    used and nothing is cached. Either way the text is cut to the study text
-    cap so one request stays inside the free tier's tokens per minute.
+    section is stored for that document, its stored text and kind are used,
+    so a request cannot put content made from other text into the shared
+    cache that every student of the document reads. Otherwise the sent text
+    is used and nothing is cached. Either way the text is cut to the study
+    text cap so one request stays inside the free tier's tokens per minute.
     """
     limit = prompt_limits.study_text_chars()
+    audience = study_kinds.clean_audience(data.get("audience"))
+    document_id, section_id = data.get("document_id"), data.get("section_id")
     if isinstance(document_id, str) and isinstance(section_id, str) and document_id and section_id:
         db = database.SessionLocal()
         try:
             section = db.get(DocumentSection, section_id)
-            content = section.content if section and section.document_id == document_id else None
+            if section and section.document_id == document_id and (section.content or "").strip():
+                return StudyRequest(
+                    section.content[:limit], True, document_id, section_id,
+                    study_kinds.clean_kind(section.kind), study_kinds.clean_level(section.level), audience,
+                )
         finally:
             db.close()
-        if content and content.strip():
-            return content[:limit], True
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
-        return "", False
-    return text[:limit], False
+        text = ""
+    return StudyRequest(
+        text[:limit], False,
+        kind=study_kinds.clean_kind(data.get("kind")), level=study_kinds.clean_level(data.get("level")),
+        audience=audience,
+    )
+
+
+def study_content(content_type: str, build, shape):
+    """Answer one generation request from the cache or the model.
+
+    build makes the prompt, and shape turns the parsed model reply into the
+    payload the dashboard draws.
+    """
+    data = json_body()
+    try:
+        study = study_request(data)
+        if not study.text:
+            return jsonify({"error": "No text provided"}), 400
+
+        cache_type = study.cache_type(content_type)
+        if study.stored:
+            cached = get_cached_content(study.document_id, cache_type, study.section_id)
+            if cached:
+                return jsonify(cached)
+
+        result = shape(extract_json(ask_llm(study.prompt(build))), study)
+        if study.stored:
+            save_content_cache(study.document_id, cache_type, result, study.section_id)
+        return jsonify(result)
+
+    except Exception as e:
+        logging.exception("Error generating %s", content_type)
+        return error_reply(e)
 
 
 @generation_bp.route("/upload", methods=["POST"])
@@ -68,12 +129,13 @@ def upload_pdf():
         # Process document into structured sections
         from document_processor import process_document, process_text_document
 
+        audience = study_kinds.clean_audience(request.form.get("audience"))
         if is_pdf:
-            result = process_document(file_bytes, filename)
+            result = process_document(file_bytes, filename, audience)
         else:
             # Text or Markdown file — read as text
             text_content = file_bytes.decode('utf-8')
-            result = process_text_document(text_content, filename)
+            result = process_text_document(text_content, filename, audience)
 
         doc_id = f"doc-{uuid.uuid4()}"
         # The section table keys on the section id alone, so the processor's
@@ -104,6 +166,8 @@ def upload_pdf():
                 prerequisites=section.get("prerequisites", []),
                 section_order=section.get("order", 0),
                 estimated_read_min=section.get("estimated_read_min", 3),
+                kind=section["kind"],
+                level=section["level"],
             )
             db.add(sec)
 
@@ -123,6 +187,8 @@ def upload_pdf():
                 "prerequisites": section.get("prerequisites", []),
                 "order": section.get("order", 0),
                 "estimated_read_min": section.get("estimated_read_min", 3),
+                "kind": section["kind"],
+                "level": section["level"],
                 "status": "not_started",
             })
 
@@ -154,227 +220,60 @@ def upload_pdf():
 
 
 
+def _flashcards(cards, study):
+    return {
+        "id": f"flashcard-{uuid.uuid4()}",
+        "type": "flipcard",
+        "data": {
+            "title": study_prompts.FLASHCARD_TITLES.get(study.kind, study_prompts.DEFAULT_FLASHCARD_TITLE),
+            "cards": [
+                {"id": str(i + 1), "front": c["front"], "back": c["back"]}
+                for i, c in enumerate(cards)
+            ]
+        }
+    }
+
+
+def _quiz(questions, study):
+    return {
+        "id": f"quiz-{uuid.uuid4()}",
+        "type": "quiz",
+        "data": {
+            "title": "Generated Quiz",
+            "description": "Quiz to test your understanding!",
+            "questions": [
+                {
+                    "id": f"q{i + 1}",
+                    "question": q["question"],
+                    "options": q["options"],
+                    "correctOptionIndex": q["correctOptionIndex"],
+                    "explanation": q["explanation"]
+                }
+                for i, q in enumerate(questions)
+            ]
+        }
+    }
+
+
+def _mini_game(game, study):
+    return study_prompts.number_steps(game) if study.kind == study_kinds.PROCEDURE else game
+
+
 @generation_bp.route("/generate-flashcards", methods=["POST"])
 def generate_flashcards():
-    data = json_body()
-    try:
-        document_id = data.get("document_id")
-        section_id = data.get("section_id")
-        summarized_text, stored = study_text(data, document_id, section_id)
-        if not summarized_text:
-            return jsonify({"error": "No text provided"}), 400
-
-        cached = get_cached_content(document_id, "flipcard", section_id) if stored else None
-        if cached:
-            return jsonify(cached)
-
-        prompt = f"""You are creating flashcards for a student studying this material.
-
-Content:
-\"\"\"
-{summarized_text}
-\"\"\"
-
-Create 5-7 flashcards focused on KEY DEFINITIONS and TERMINOLOGY.
-- Front: A specific term, concept name, or "What is...?" question
-- Back: A clear, concise definition or explanation (1-2 sentences max)
-- Focus on terms the student needs to memorize
-- Do NOT create questions about relationships between concepts (save that for quizzes)
-
-Return as a raw JSON array only:
-[{{"front": "...", "back": "..."}}]"""
-
-        raw = ask_llm(prompt)
-        cards = extract_json(raw)
-
-        result = {
-            "id": f"flashcard-{uuid.uuid4()}",
-            "type": "flipcard",
-            "data": {
-                "title": "Key Terms",
-                "cards": [
-                    {"id": str(i + 1), "front": c["front"], "back": c["back"]}
-                    for i, c in enumerate(cards)
-                ]
-            }
-        }
-        if stored:
-            save_content_cache(document_id, "flipcard", result, section_id)
-        return jsonify(result)
-
-    except Exception as e:
-        logging.exception("Error generating flashcards")
-        return error_reply(e)
+    return study_content("flipcard", study_prompts.flashcards, _flashcards)
 
 
 @generation_bp.route("/generate-quiz", methods=["POST"])
 def generate_quiz():
-    data = json_body()
-    try:
-        document_id = data.get("document_id")
-        section_id = data.get("section_id")
-        summarized_text, stored = study_text(data, document_id, section_id)
-        if not summarized_text:
-            return jsonify({"error": "No text provided"}), 400
-
-        cached = get_cached_content(document_id, "quiz", section_id) if stored else None
-        if cached:
-            return jsonify(cached)
-
-        prompt = f"""You are creating a comprehension quiz for a student.
-
-Content:
-\"\"\"
-{summarized_text}
-\"\"\"
-
-Create 5-7 multiple choice questions that test UNDERSTANDING and APPLICATION, not just recall.
-- Ask "Why does X happen?" not "What is X?"
-- Ask "In scenario Y, what would happen?" not "Define Y"
-- Ask "What is the relationship between X and Y?"
-- Include one question that requires comparing two concepts
-- Make wrong options plausible, not obviously wrong
-
-Each question needs: question, options (4), correctOptionIndex (0-3), explanation
-
-Return as a raw JSON array only:
-[{{"question": "...", "options": ["...", "...", "...", "..."], "correctOptionIndex": 2, "explanation": "..."}}]"""
-
-        raw = ask_llm(prompt)
-        questions = extract_json(raw)
-
-        result = {
-            "id": f"quiz-{uuid.uuid4()}",
-            "type": "quiz",
-            "data": {
-                "title": "Generated Quiz",
-                "description": "Quiz to test your understanding!",
-                "questions": [
-                    {
-                        "id": f"q{i + 1}",
-                        "question": q["question"],
-                        "options": q["options"],
-                        "correctOptionIndex": q["correctOptionIndex"],
-                        "explanation": q["explanation"]
-                    }
-                    for i, q in enumerate(questions)
-                ]
-            }
-        }
-        if stored:
-            save_content_cache(document_id, "quiz", result, section_id)
-        return jsonify(result)
-
-    except Exception as e:
-        logging.exception("Error generating quiz")
-        return error_reply(e)
+    return study_content("quiz", study_prompts.quiz, _quiz)
 
 
 @generation_bp.route("/generate-mindmap", methods=["POST"])
 def generate_mindmap():
-    data = json_body()
-    try:
-        document_id = data.get("document_id")
-        section_id = data.get("section_id")
-        summarized_text, stored = study_text(data, document_id, section_id)
-        if not summarized_text:
-            return jsonify({"error": "No text provided"}), 400
-
-        cached = get_cached_content(document_id, "mindmap", section_id) if stored else None
-        if cached:
-            return jsonify(cached)
-
-        prompt = f"""Given the following summarized content:
-
-\"\"\"
-{summarized_text}
-\"\"\"
-
-Create a mindmap in JSON format:
-- A 'root' node with a string 'title'
-- 'children' as an array of subtopics
-- Each child can have its own children
-
-Return ONLY valid JSON in this exact format, no explanation:
-{{
-  "id": "mindmap-id",
-  "type": "mindmap",
-  "data": {{
-    "title": "Mind Map Title",
-    "root": {{
-      "title": "Root Topic",
-      "children": [
-        {{
-          "title": "Subtopic 1",
-          "children": [...]
-        }}
-      ]
-    }}
-  }}
-}}"""
-
-        raw = ask_llm(prompt)
-        mindmap_data = extract_json(raw)
-
-        if stored:
-
-            save_content_cache(document_id, "mindmap", mindmap_data, section_id)
-        return jsonify(mindmap_data)
-
-    except Exception as e:
-        logging.exception("Error generating mindmap")
-        return error_reply(e)
+    return study_content("mindmap", study_prompts.mindmap, lambda mindmap, study: mindmap)
 
 
 @generation_bp.route("/generate-mini-game", methods=["POST"])
 def generate_mini_game():
-    data = json_body()
-    try:
-        document_id = data.get("document_id")
-        section_id = data.get("section_id")
-        summarized_text, stored = study_text(data, document_id, section_id)
-        if not summarized_text:
-            return jsonify({"error": "No text provided"}), 400
-
-        cached = get_cached_content(document_id, "mini-game", section_id) if stored else None
-        if cached:
-            return jsonify(cached)
-
-        prompt = f"""You are a smart learning assistant.
-
-Given the following summarized learning content:
-
-\"\"\"
-{summarized_text}
-\"\"\"
-
-Create a drag-and-drop mini-game with 4-5 pairs.
-Each pair has a 'task' (keyword/term) and 'solution' (matching definition).
-
-Return ONLY valid JSON in this exact format, no explanation:
-{{
-  "id": "mini-game-id",
-  "type": "mini-game",
-  "data": {{
-    "title": "Mini Game Title",
-    "challenges": [
-      {{
-        "task": "Operating System",
-        "solution": "Acts as an intermediary between user and hardware",
-        "uiType": "drag-drop"
-      }}
-    ]
-  }}
-}}"""
-
-        raw = ask_llm(prompt)
-        mini_game_data = extract_json(raw)
-
-        if stored:
-
-            save_content_cache(document_id, "mini-game", mini_game_data, section_id)
-        return jsonify(mini_game_data)
-
-    except Exception as e:
-        logging.exception("Error generating mini-game")
-        return error_reply(e)
+    return study_content("mini-game", study_prompts.mini_game, _mini_game)

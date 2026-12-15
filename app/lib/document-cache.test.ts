@@ -31,6 +31,15 @@ function doc(id: string, content = 'Cells are small.', now = 1) {
 }
 
 describe('document cache', () => {
+  it('sends the kind and level of each section back on a restore', () => {
+    const store = memoryStore();
+    rememberDocument(store, toCachedDocument('doc-k', 'k.md', '', null, [
+      { id: 'doc-k-section-1', title: 'One', content: 'a', order: 0, kind: 'math', level: 'advanced' },
+    ]));
+    const sent = restorePayload(cachedDocument(store, 'doc-k')!);
+    expect(sent.sections[0]).toMatchObject({ kind: 'math', level: 'advanced' });
+  });
+
   it('keeps an uploaded document and reads it back', () => {
     const store = memoryStore();
     expect(rememberDocument(store, doc('doc-a'))).toBe(true);

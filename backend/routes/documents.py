@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 import agent_engine
 import database
 import knowledge_graph
+import study_kinds
 from database import Document, DocumentSection, SectionProgress
 from routes.common import json_body
 
@@ -159,6 +160,8 @@ def restore_document(doc_id):
                 "prerequisites": [p for p in section.get("prerequisites") or [] if isinstance(p, str)],
                 "order": order,
                 "estimated_read_min": read_min,
+                "kind": study_kinds.clean_kind(section.get("kind")),
+                "level": study_kinds.clean_level(section.get("level")),
             }
             db.add(DocumentSection(
                 id=row["id"],
@@ -169,6 +172,8 @@ def restore_document(doc_id):
                 prerequisites=row["prerequisites"],
                 section_order=row["order"],
                 estimated_read_min=row["estimated_read_min"],
+                kind=row["kind"],
+                level=row["level"],
             ))
             db.flush()
             db.add(SectionProgress(
@@ -351,6 +356,8 @@ def get_sections(document_id):
             "prerequisites": sec.prerequisites,
             "order": sec.section_order,
             "estimated_read_min": sec.estimated_read_min,
+            "kind": study_kinds.clean_kind(sec.kind),
+            "level": study_kinds.clean_level(sec.level),
             "status": prog.status if prog else "not_started",
             "quiz_score": prog.quiz_score if prog else None,
         })

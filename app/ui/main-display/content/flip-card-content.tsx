@@ -94,7 +94,7 @@ export default function FlipCardContent({
               whileTap={{ scale: 0.985 }}
             >
               <span
-                className="absolute inset-0 flex flex-col items-center justify-center rounded-[1.75rem] border border-line bg-surface p-10 text-center shadow-[var(--shadow-lift)]"
+                className="absolute inset-0 flex flex-col items-center overflow-y-auto [justify-content:safe_center] rounded-[1.75rem] border border-line bg-surface p-6 sm:p-10 text-center shadow-[var(--shadow-lift)]"
                 style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
               >
                 <span className="mb-4 rounded-full bg-sky-soft px-3 py-1 text-xs text-sky-ink">Question</span>
@@ -103,7 +103,7 @@ export default function FlipCardContent({
                 </span>
               </span>
               <span
-                className="absolute inset-0 flex flex-col items-center justify-center rounded-[1.75rem] border border-sun/60 bg-sun-soft p-10 text-center shadow-[var(--shadow-lift)]"
+                className="absolute inset-0 flex flex-col items-center overflow-y-auto [justify-content:safe_center] rounded-[1.75rem] border border-sun/60 bg-sun-soft p-6 sm:p-10 text-center shadow-[var(--shadow-lift)]"
                 style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
               >
                 <span className="mb-4 rounded-full bg-sun px-3 py-1 text-xs text-ink">Answer</span>

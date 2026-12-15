@@ -17,7 +17,8 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-brodine), ui-rounded, 'Nunito', system-ui, sans-serif;
-  --font-mono: var(--font-brodine), ui-monospace, monospace;
+  /* Brodine draws brackets and digits too alike to read code in. */
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
   --color-paper: var(--paper);
   --color-surface: var(--surface);

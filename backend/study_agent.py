@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 
 import llm
 import prompt_limits as limits
+import study_kinds
 
 load_dotenv()
 
@@ -44,6 +45,9 @@ def build_agent_context(
     session_duration_min: int,
     knowledge_graph: dict = None,
     quiz_performance: dict = None,
+    section_kind: str = None,
+    section_level: str = None,
+    audience: str = None,
 ) -> str:
     """Build the context string the agent sees.
 
@@ -81,7 +85,7 @@ DOCUMENT SUMMARY:
         if weak:
             context += f"- Weak areas: {', '.join(weak)}\n"
 
-    context += """
+    context += f"""
 YOUR ROLE:
 - Help the student understand the material
 - Answer questions about the document
@@ -89,6 +93,7 @@ YOUR ROLE:
 - If they just returned from a distraction, briefly recap where they were
 - Never mention focus scores or tracking directly — be natural
 - Be concise. Students don't want walls of text.
+{study_kinds.tutor_lines(section_kind, section_level, audience)}
 """
 
     return context
@@ -105,6 +110,9 @@ def chat_with_agent(
     session_duration_min: int = 0,
     knowledge_graph: dict = None,
     quiz_performance: dict = None,
+    section_kind: str = None,
+    section_level: str = None,
+    audience: str = None,
 ) -> str:
     """Send a message to the study agent and get a response."""
 
@@ -117,6 +125,9 @@ def chat_with_agent(
         session_duration_min=session_duration_min,
         knowledge_graph=knowledge_graph,
         quiz_performance=quiz_performance,
+        section_kind=section_kind,
+        section_level=section_level,
+        audience=audience,
     )
 
     response = llm.generate(
@@ -140,6 +151,9 @@ def chat_with_agent_rag(
     session_duration_min: int = 0,
     knowledge_graph: dict = None,
     quiz_performance: dict = None,
+    section_kind: str = None,
+    section_level: str = None,
+    audience: str = None,
 ) -> dict:
     """Chat using RAG pipeline — retrieves relevant chunks before answering."""
     from rag_pipeline import retrieve_chunks, build_rag_prompt
@@ -171,6 +185,7 @@ YOUR ROLE:
 - Be concise and helpful
 - If their focus is low, keep responses short and engaging
 - Never mention focus scores directly — be natural
+{study_kinds.tutor_lines(section_kind, section_level, audience)}
 """
 
     concept_names = _concept_names(knowledge_graph)
@@ -215,6 +230,7 @@ def generate_distraction_recap(
     last_content_type: str,
     last_section_context: str = "",
     absence_duration_sec: int = 0,
+    audience: str = None,
 ) -> str:
     """Generate a brief recap for when the student returns from a distraction."""
 
@@ -233,6 +249,7 @@ Document summary (what they were studying):
 
 Write a 2-3 sentence recap of where they were and what comes next.
 Be warm but brief. Don't mention the distraction duration or make them feel guilty.
-Just help them pick up where they left off."""
+Just help them pick up where they left off.
+{study_kinds.audience_line(audience)}"""
 
     return llm.generate_text(prompt, max_tokens=RECAP_MAX_TOKENS)

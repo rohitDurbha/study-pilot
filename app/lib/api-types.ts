@@ -31,6 +31,9 @@ export interface StudySection {
   estimated_read_min?: number;
   status?: SectionStatus | string;
   quiz_score?: number | null;
+  /** What kind of material it is and how hard, from backend/study_kinds.py. */
+  kind?: string;
+  level?: string;
 }
 
 /** One row of GET /api/documents. */

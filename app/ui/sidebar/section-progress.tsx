@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion';
 import { Check } from 'lucide-react';
+import { kindLabel } from '@/app/lib/study-kinds';
 import { spring, softSpring } from '../motion';
 
 export interface SectionInfo {
@@ -11,6 +12,8 @@ export interface SectionInfo {
   status: string; // not_started, in_progress, read, tested, mastered
   quiz_score?: number | null;
   concepts?: string[];
+  /** Kind of material, shown as a small tag. */
+  kind?: string;
 }
 
 interface SectionProgressProps {
@@ -64,6 +67,7 @@ export default function SectionProgressList({ sections, currentSectionId, onSect
           const doneHere = isDone(section.status);
           const started = section.status !== 'not_started';
           const isLast = i === sections.length - 1;
+          const kind = kindLabel(section.kind);
           return (
             <li key={section.id} className="relative">
               {!isLast && (
@@ -107,7 +111,10 @@ export default function SectionProgressList({ sections, currentSectionId, onSect
                   <span className={`block truncate text-[0.95rem] ${isCurrent ? 'text-ink' : 'text-ink-soft group-hover:text-ink'}`}>
                     {section.title}
                   </span>
-                  <span className="block text-xs text-ink-faint">{statusLabel(section.status, section.quiz_score)}</span>
+                  <span className="mt-0.5 flex items-center gap-2 text-xs text-ink-faint">
+                    {statusLabel(section.status, section.quiz_score)}
+                    {kind && <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] text-ink-soft">{kind}</span>}
+                  </span>
                 </span>
               </button>
             </li>

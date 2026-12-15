@@ -3,6 +3,7 @@
 from dotenv import load_dotenv
 
 import llm
+import study_kinds
 from json_reply import extract_json
 
 load_dotenv()
@@ -14,13 +15,22 @@ SECTION_MAX_TOKENS = 8192
 extract_json_from_response = extract_json
 
 
-def process_document(pdf_bytes: bytes, filename: str) -> dict:
+def _finish(result: dict) -> dict:
+    """Number the sections and make sure each has a valid kind and level."""
+    for i, section in enumerate(result.get("sections", [])):
+        section["id"] = f"section-{i + 1}"
+        section["order"] = i + 1
+    return study_kinds.classify_sections(result)
+
+
+def process_document(pdf_bytes: bytes, filename: str, audience: str | None = None) -> dict:
     """Process a PDF into structured sections with concepts and prerequisites.
 
     Returns:
     {
         "title": "Document Title",
         "summary": "Brief overall summary",
+        "kind": "science",
         "sections": [
             {
                 "id": "section-1",
@@ -28,7 +38,9 @@ def process_document(pdf_bytes: bytes, filename: str) -> dict:
                 "content": "Markdown content...",
                 "concepts": ["concept-1", "concept-2"],
                 "prerequisites": [],
-                "estimated_read_min": 3
+                "estimated_read_min": 3,
+                "kind": "science",
+                "level": "intermediate"
             },
             ...
         ],
@@ -54,20 +66,25 @@ Return ONLY valid JSON in this exact format:
 {
   "title": "Document Title",
   "summary": "A 2-3 sentence overview of the entire document",
+  "kind": "science",
   "sections": [
     {
       "title": "Section Title",
       "content": "## Section Title\\n\\nMarkdown content with proper formatting...\\n\\n- Key point 1\\n- Key point 2",
       "concepts": ["concept-name-1", "concept-name-2"],
       "prerequisites": [],
-      "estimated_read_min": 3
+      "estimated_read_min": 3,
+      "kind": "science",
+      "level": "intro"
     },
     {
       "title": "Next Section",
       "content": "## Next Section\\n\\nMore content...",
       "concepts": ["concept-name-3"],
       "prerequisites": ["concept-name-1"],
-      "estimated_read_min": 4
+      "estimated_read_min": 4,
+      "kind": "math",
+      "level": "intermediate"
     }
   ],
   "knowledge_graph": {
@@ -90,7 +107,8 @@ Rules:
 - If there are diagrams or images, describe what they show
 - Concepts should use kebab-case IDs
 - Prerequisites reference concept IDs from the same list
-- Write for a college-level audience"""
+"""
+    prompt += f"- {study_kinds.audience_line(audience)}\n\n{study_kinds.classify_instructions()}"
 
     reply = llm.generate_text(
         prompt,
@@ -99,17 +117,10 @@ Rules:
         json_mode=True,
     )
 
-    result = extract_json_from_response(reply.strip())
-
-    # Add IDs to sections
-    for i, section in enumerate(result.get("sections", [])):
-        section["id"] = f"section-{i + 1}"
-        section["order"] = i + 1
-
-    return result
+    return _finish(extract_json_from_response(reply.strip()))
 
 
-def process_text_document(text: str, filename: str) -> dict:
+def process_text_document(text: str, filename: str, audience: str | None = None) -> dict:
     """Process a plain text or markdown document into structured sections."""
 
     if len(text) > 30000:
@@ -135,13 +146,16 @@ Return ONLY valid JSON in this format:
 {{
   "title": "Document Title",
   "summary": "2-3 sentence overview",
+  "kind": "science",
   "sections": [
     {{
       "title": "Section Title",
       "content": "## Section Title\\n\\nMarkdown content...",
       "concepts": ["concept-1"],
       "prerequisites": [],
-      "estimated_read_min": 3
+      "estimated_read_min": 3,
+      "kind": "science",
+      "level": "intro"
     }}
   ],
   "knowledge_graph": {{
@@ -157,14 +171,11 @@ Return ONLY valid JSON in this format:
   }}
 }}
 
-Scale sections to content length: short text gets 2-3 sections, medium gets 3-5, long gets 5-8. Each section should be substantial. Use kebab-case for concept IDs."""
+Scale sections to content length: short text gets 2-3 sections, medium gets 3-5, long gets 5-8. Each section should be substantial. Use kebab-case for concept IDs.
+{study_kinds.audience_line(audience)}
+
+{study_kinds.classify_instructions()}"""
 
     reply = llm.generate_text(prompt, max_tokens=SECTION_MAX_TOKENS, json_mode=True)
 
-    result = extract_json_from_response(reply.strip())
-
-    for i, section in enumerate(result.get("sections", [])):
-        section["id"] = f"section-{i + 1}"
-        section["order"] = i + 1
-
-    return result
+    return _finish(extract_json_from_response(reply.strip()))

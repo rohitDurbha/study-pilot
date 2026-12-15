@@ -129,7 +129,7 @@ def decide_welcome(document_id: str) -> AgentAction:
         first = sections[0] if sections else None
         return AgentAction(
             action_type="welcome",
-            message=f"I've organized your material into {total} sections. Let's start with \"{first['title']}\"." if first else "Ready to study.",
+            message=f"I've organized your material into {total} section{'' if total == 1 else 's'}. Let's start with \"{first['title']}\"." if first else "Ready to study.",
             data={
                 "total_sections": total,
                 "mastered": 0,

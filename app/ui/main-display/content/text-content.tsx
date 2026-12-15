@@ -218,6 +218,7 @@ export default function TextContent({ data, onSectionDone }: TextContentProps) {
             prose-strong:font-normal prose-strong:text-ink
             prose-a:text-sky-ink prose-a:underline-offset-4
             prose-code:rounded-md prose-code:bg-raised prose-code:px-1.5 prose-code:py-0.5 prose-code:font-normal prose-code:text-ink prose-code:before:content-none prose-code:after:content-none
+            prose-pre:rounded-2xl prose-pre:bg-raised prose-pre:text-ink
             prose-blockquote:rounded-r-2xl prose-blockquote:border-l-4 prose-blockquote:border-sun prose-blockquote:bg-sun-soft prose-blockquote:px-5 prose-blockquote:py-3 prose-blockquote:not-italic prose-blockquote:text-ink
             prose-hr:border-line
           "
