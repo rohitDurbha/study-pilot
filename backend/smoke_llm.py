@@ -9,7 +9,9 @@ first in normal use.
     python3 smoke_llm.py --json-mode
 
 Each provider prints one line with its model, how long the reply took, the
-token counts and the start of the reply. A provider without an API key is
+token counts and the start of the reply. Groq also sends the account's own
+limits in its reply headers, and those are printed too, because its public
+page only gives the base numbers. A provider without an API key is
 listed as skipped. A provider that keeps answering HTTP 503 (the model is
 overloaded for a while) is retried twice and then listed as busy, which does
 not fail the run because the key and the model name were accepted. The exit
@@ -52,11 +54,15 @@ class Result:
     seconds: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
+    limits: dict = dataclasses.field(default_factory=dict)
 
     def line(self) -> str:
         if self.status == "ok":
             timing = f"{self.seconds:.1f}s, {self.input_tokens} in / {self.output_tokens} out"
-            return f"ok       {self.provider:<7} {self.model}  ({timing})  {self.detail}"
+            line = f"ok       {self.provider:<7} {self.model}  ({timing})  {self.detail}"
+            if self.limits:
+                line += "  limits " + " ".join(f"{name}={value}" for name, value in self.limits.items())
+            return line
         return f"{self.status:<8} {self.provider:<7} {self.model}  {self.detail}"
 
 
@@ -120,6 +126,7 @@ def check_provider(
         seconds=elapsed,
         input_tokens=reply.input_tokens,
         output_tokens=reply.output_tokens,
+        limits=reply.limits,
     )
 
 

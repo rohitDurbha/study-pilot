@@ -160,6 +160,9 @@ jobs:
           GROQ_API_KEY: ci-fake
           GROQ_API_URL: http://127.0.0.1:8799/v1/chat/completions
           LLM_PROVIDERS: groq
+          # The fake model costs nothing, so the walk may call it back to back.
+          MODEL_CALLS_PER_MINUTE_PER_CLIENT: "0"
+          GROQ_CALLS_PER_MINUTE: "0"
           DATABASE_URL: sqlite:////tmp/studypilot-walk.db
         run: |
           (cd backend && python fake_model_server.py 8799 > /tmp/fake-model.log 2>&1 &)

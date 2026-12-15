@@ -6,12 +6,23 @@ quotas. Without a limit one visitor (or a script) could use up a day of
 Groq's free tokens in a few minutes and leave every other student with 503s.
 
 llm.generate() asks this module before each model call and tells it what the
-call spent afterwards. Three limits apply, each turned off by setting it to 0.
+call spent afterwards. These limits apply, each turned off by setting it to 0.
 
-    MODEL_CALLS_PER_MINUTE_PER_CLIENT  default 12, model calls one visitor may make in 60 seconds
-    MODEL_CALLS_PER_DAY_PER_CLIENT     default 150, model calls one visitor may make per UTC day
+    MODEL_CALLS_PER_MINUTE_PER_CLIENT  default 6, model calls one visitor may make in 60 seconds
+    MODEL_CALLS_PER_DAY_PER_CLIENT     default 40, model calls one visitor may make per UTC day
     MODEL_TOKENS_PER_DAY               default 120000, input plus output tokens all visitors may
                                        spend per UTC day on this backend instance
+    GROQ_CALLS_PER_MINUTE              default 8, requests this instance sends to Groq in 60 seconds
+    GROQ_CALLS_PER_DAY                 default 60, requests this instance sends to Groq per UTC day
+    GEMINI_CALLS_PER_MINUTE            default 8, the same for Gemini
+    GEMINI_CALLS_PER_DAY               default 60, the same for Gemini
+
+Groq's rate limits page listed 10 requests a minute and 100 a day for
+openai/gpt-oss-120b on 2026-12-15 (it listed 30 and 1,000 before), so requests
+now run out long before tokens do. A provider whose share is used up is
+skipped and the next one takes the call, and only when none is left is the
+visitor refused. Google shows Gemini's free tier limits only in AI Studio, so
+its numbers here are deliberately low.
 
 Only real model calls count, so content served from the cache is free. Calls
 made outside a web request (smoke_llm.py, reindex scripts) only count toward
@@ -38,9 +49,11 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
-DEFAULT_CALLS_PER_MINUTE = 12
-DEFAULT_CALLS_PER_DAY = 150
+DEFAULT_CALLS_PER_MINUTE = 6
+DEFAULT_CALLS_PER_DAY = 40
 DEFAULT_TOKENS_PER_DAY = 120_000
+DEFAULT_PROVIDER_CALLS_PER_MINUTE = 8
+DEFAULT_PROVIDER_CALLS_PER_DAY = 60
 
 MINUTE = 60.0
 DAY = 86_400.0
@@ -51,6 +64,16 @@ class BudgetLimits:
     calls_per_minute: int = DEFAULT_CALLS_PER_MINUTE
     calls_per_day: int = DEFAULT_CALLS_PER_DAY
     tokens_per_day: int = DEFAULT_TOKENS_PER_DAY
+    groq_calls_per_minute: int = DEFAULT_PROVIDER_CALLS_PER_MINUTE
+    groq_calls_per_day: int = DEFAULT_PROVIDER_CALLS_PER_DAY
+    gemini_calls_per_minute: int = DEFAULT_PROVIDER_CALLS_PER_MINUTE
+    gemini_calls_per_day: int = DEFAULT_PROVIDER_CALLS_PER_DAY
+
+    def provider(self, name: str) -> tuple[int, int]:
+        """Requests this instance may send to a provider per minute and per day."""
+        if name == "groq":
+            return self.groq_calls_per_minute, self.groq_calls_per_day
+        return self.gemini_calls_per_minute, self.gemini_calls_per_day
 
 
 def _limit(env: Mapping[str, str], name: str, default: int) -> int:
@@ -69,14 +92,18 @@ def load_limits(env: Mapping[str, str] | None = None) -> BudgetLimits:
         calls_per_minute=_limit(env, "MODEL_CALLS_PER_MINUTE_PER_CLIENT", DEFAULT_CALLS_PER_MINUTE),
         calls_per_day=_limit(env, "MODEL_CALLS_PER_DAY_PER_CLIENT", DEFAULT_CALLS_PER_DAY),
         tokens_per_day=_limit(env, "MODEL_TOKENS_PER_DAY", DEFAULT_TOKENS_PER_DAY),
+        groq_calls_per_minute=_limit(env, "GROQ_CALLS_PER_MINUTE", DEFAULT_PROVIDER_CALLS_PER_MINUTE),
+        groq_calls_per_day=_limit(env, "GROQ_CALLS_PER_DAY", DEFAULT_PROVIDER_CALLS_PER_DAY),
+        gemini_calls_per_minute=_limit(env, "GEMINI_CALLS_PER_MINUTE", DEFAULT_PROVIDER_CALLS_PER_MINUTE),
+        gemini_calls_per_day=_limit(env, "GEMINI_CALLS_PER_DAY", DEFAULT_PROVIDER_CALLS_PER_DAY),
     )
 
 
 class BudgetExceeded(Exception):
     """A model call was refused before it was made.
 
-    reason is "client_minute", "client_day" or "daily_tokens", and
-    retry_after is how many whole seconds until the call would be allowed.
+    reason is "client_minute", "client_day", "daily_tokens", "provider_minute"
+    or "provider_day", and retry_after is how many whole seconds until the call would be allowed.
     """
 
     def __init__(self, message: str, reason: str, retry_after: int):
@@ -100,6 +127,8 @@ class ModelBudget:
         self._tokens_today = 0
         self._calls_today: dict[str, int] = {}
         self._recent: dict[str, deque] = {}
+        self._provider_today: dict[str, int] = {}
+        self._provider_recent: dict[str, deque] = {}
 
     def _roll_day(self, now: float) -> None:
         day = int(now // DAY)
@@ -107,6 +136,7 @@ class ModelBudget:
             self._day = day
             self._tokens_today = 0
             self._calls_today.clear()
+            self._provider_today.clear()
 
     def check(self, client: str | None) -> None:
         """Raise BudgetExceeded when a call for this client would go over a limit, else count it."""
@@ -148,6 +178,33 @@ class ModelBudget:
             recent.append(now)
             self._calls_today[client] = self._calls_today.get(client, 0) + 1
             self._prune(now)
+
+    def take(self, provider: str) -> None:
+        """Count one request to a provider, or raise BudgetExceeded when its share is used up."""
+        per_minute, per_day = self.limits.provider(provider)
+        with self._lock:
+            now = self._clock()
+            self._roll_day(now)
+            if per_day and self._provider_today.get(provider, 0) >= per_day:
+                raise BudgetExceeded(
+                    "StudyPilot has used today's share of its free model allowance. "
+                    "Please come back tomorrow.",
+                    "provider_day",
+                    _seconds_to_utc_midnight(now),
+                )
+            recent = self._provider_recent.setdefault(provider, deque())
+            while recent and now - recent[0] >= MINUTE:
+                recent.popleft()
+            if per_minute and len(recent) >= per_minute:
+                wait = MINUTE - (now - recent[0])
+                raise BudgetExceeded(
+                    "Many students are using the study model right now. "
+                    f"Please wait {max(1, round(wait))} seconds and try again.",
+                    "provider_minute",
+                    wait + 0.999,
+                )
+            recent.append(now)
+            self._provider_today[provider] = self._provider_today.get(provider, 0) + 1
 
     def spend(self, tokens: int) -> None:
         """Add the input and output tokens a finished call used to today's total."""

@@ -44,6 +44,10 @@ jobs:
       MODEL_CALLS_PER_MINUTE_PER_CLIENT: ${{ vars.MODEL_CALLS_PER_MINUTE_PER_CLIENT }}
       MODEL_CALLS_PER_DAY_PER_CLIENT: ${{ vars.MODEL_CALLS_PER_DAY_PER_CLIENT }}
       MODEL_TOKENS_PER_DAY: ${{ vars.MODEL_TOKENS_PER_DAY }}
+      GROQ_CALLS_PER_MINUTE: ${{ vars.GROQ_CALLS_PER_MINUTE }}
+      GROQ_CALLS_PER_DAY: ${{ vars.GROQ_CALLS_PER_DAY }}
+      GEMINI_CALLS_PER_MINUTE: ${{ vars.GEMINI_CALLS_PER_MINUTE }}
+      GEMINI_CALLS_PER_DAY: ${{ vars.GEMINI_CALLS_PER_DAY }}
     steps:
       - uses: actions/checkout@v4
       - name: Check for the required secrets
@@ -96,7 +100,8 @@ jobs:
           envs=()
           for name in GROQ_API_KEY GEMINI_API_KEY TURSO_DATABASE_URL TURSO_AUTH_TOKEN \
               GROQ_MODEL GEMINI_MODEL LLM_PROVIDERS FRONTEND_ORIGIN \
-              MODEL_CALLS_PER_MINUTE_PER_CLIENT MODEL_CALLS_PER_DAY_PER_CLIENT MODEL_TOKENS_PER_DAY; do
+              MODEL_CALLS_PER_MINUTE_PER_CLIENT MODEL_CALLS_PER_DAY_PER_CLIENT MODEL_TOKENS_PER_DAY \
+              GROQ_CALLS_PER_MINUTE GROQ_CALLS_PER_DAY GEMINI_CALLS_PER_MINUTE GEMINI_CALLS_PER_DAY; do
             if [ -n "${!name}" ]; then envs+=(--env "$name=${!name}"); fi
           done
           for attempt in 1 2 3; do

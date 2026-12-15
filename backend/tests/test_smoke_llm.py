@@ -151,3 +151,12 @@ def test_other_errors_are_not_retried():
     assert code == 1
     assert waits == []
     assert lines[0].startswith("failed") and "HTTP 429" in lines[0]
+
+
+def test_the_limits_groq_reports_for_the_account_are_printed():
+    reply = groq_ok("pong")
+    reply.headers = {"X-RateLimit-Limit-Requests": "100", "x-ratelimit-limit-tokens": "8000", "Date": "today"}
+    _, lines = run(BOTH, FakeSession(groq=[reply], gemini=[gemini_ok("pong")]))
+
+    assert "limits requests_per_day=100 tokens_per_minute=8000" in lines[0]
+    assert "limits" not in lines[1]

@@ -4,9 +4,10 @@ name: LLM smoke test
 # so an expired key or a retired model name shows up as a failed run.
 #
 # Each run makes one request per provider with at most 256 output tokens.
-# Groq free tier for openai/gpt-oss-120b is 30 requests and 8K tokens per
-# minute, 1K requests and 200K tokens per day, so a daily run plus pushes
-# that touch llm.py stay far below it. Gemini free tier limits are shown in
+# Groq lists 10 requests and 8K tokens per minute, 100 requests and 200K
+# tokens per day for openai/gpt-oss-120b, so a daily run plus pushes that
+# touch llm.py stay far below it. The run prints the limits Groq reports for
+# this account. Gemini free tier limits are shown in
 # Google AI Studio, and one request a run is well inside any of them.
 
 on:

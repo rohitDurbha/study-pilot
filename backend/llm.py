@@ -63,8 +63,8 @@ class LLMError(RuntimeError):
 class RateLimited(LLMError):
     """The call was refused by model_budget.py before any provider was asked.
 
-    reason is "client_minute", "client_day" or "daily_tokens" and retry_after
-    is in seconds, so a route can answer 429 with a Retry-After header.
+    reason is one of the reasons model_budget.py gives and retry_after is in
+    seconds, so a route can answer 429 with a Retry-After header.
     """
 
     def __init__(self, message: str, reason: str, retry_after: int):
@@ -108,6 +108,7 @@ class LLMResponse:
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    limits: dict = field(default_factory=dict)  # the x-ratelimit headers Groq sends
     raw: dict = field(default_factory=dict, repr=False)
 
 
@@ -170,6 +171,22 @@ def _build_messages(prompt: str | None, messages: Sequence[Mapping[str, str]] | 
     return history
 
 
+RATE_LIMIT_HEADERS = {
+    "x-ratelimit-limit-requests": "requests_per_day",
+    "x-ratelimit-remaining-requests": "requests_left_today",
+    "x-ratelimit-limit-tokens": "tokens_per_minute",
+}
+
+
+def _rate_limits(headers) -> dict:
+    """The account's own limits from Groq's reply headers.
+
+    The requests headers always cover a day and the tokens headers a minute.
+    """
+    found = {name.lower(): value for name, value in (headers or {}).items()}
+    return {label: found[name] for name, label in RATE_LIMIT_HEADERS.items() if found.get(name)}
+
+
 def _call_groq(config, session, system, history, max_tokens, pdf_bytes, json_mode):
     if pdf_bytes is not None:
         try:
@@ -215,6 +232,7 @@ def _call_groq(config, session, system, history, max_tokens, pdf_bytes, json_mod
         model=config.groq_model,
         input_tokens=int(usage.get("prompt_tokens") or 0),
         output_tokens=int(usage.get("completion_tokens") or 0),
+        limits=_rate_limits(getattr(resp, "headers", None)),
         raw=data,
     )
 
@@ -345,8 +363,16 @@ def generate(
 
     http = session or requests.Session()
     failures = []
+    refusals = []
     try:
         for provider in providers:
+            try:
+                budget.take(provider)
+            except model_budget.BudgetExceeded as exc:
+                logger.warning("Skipping %s, its share of the free tier is used up (%s)", provider, exc.reason)
+                failures.append(f"{provider} skipped, its share of the free tier is used up")
+                refusals.append(exc)
+                continue
             try:
                 response = _CALLERS[provider](
                     config, http, system, history, max_tokens, pdf_bytes, json_mode
@@ -365,6 +391,9 @@ def generate(
         if session is None:
             http.close()
 
+    if len(refusals) == len(providers):
+        soonest = min(refusals, key=lambda exc: exc.retry_after)
+        raise RateLimited(str(soonest), soonest.reason, soonest.retry_after)
     raise LLMError("Every provider failed. " + "; ".join(failures))
 
 

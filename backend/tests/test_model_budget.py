@@ -8,7 +8,7 @@ import llm
 import main
 import model_budget
 from model_budget import BudgetExceeded, BudgetLimits, ModelBudget
-from test_llm import BOTH, FakeSession, groq_ok
+from test_llm import BOTH, FakeSession, gemini_ok, groq_ok
 
 
 class Clock:
@@ -20,13 +20,14 @@ class Clock:
 
 
 def test_limits_default_and_read_from_the_environment():
-    assert model_budget.load_limits({}) == BudgetLimits(12, 150, 120_000)
+    assert model_budget.load_limits({}) == BudgetLimits(6, 40, 120_000, 8, 60, 8, 60)
     limits = model_budget.load_limits({
         "MODEL_CALLS_PER_MINUTE_PER_CLIENT": "3",
         "MODEL_CALLS_PER_DAY_PER_CLIENT": "0",
         "MODEL_TOKENS_PER_DAY": "oops",
+        "GROQ_CALLS_PER_DAY": "500",
     })
-    assert limits == BudgetLimits(3, 0, 120_000)
+    assert limits == BudgetLimits(3, 0, 120_000, groq_calls_per_day=500)
 
 
 def test_a_visitor_is_held_to_the_per_minute_limit_and_others_are_not():
@@ -103,6 +104,38 @@ def test_generate_counts_tokens_and_refuses_without_asking_a_provider():
     assert refused.value.reason == "daily_tokens"
     assert isinstance(refused.value, llm.LLMError)
     assert len(session.calls) == 1
+
+
+def test_a_provider_share_resets_after_a_minute_and_at_utc_midnight():
+    clock = Clock(86_400 * 10)
+    budget = ModelBudget(BudgetLimits(groq_calls_per_minute=1, groq_calls_per_day=2), clock)
+    budget.take("groq")
+    with pytest.raises(BudgetExceeded) as refused:
+        budget.take("groq")
+    assert refused.value.reason == "provider_minute"
+    budget.take("gemini")  # counted on its own
+
+    clock.now += 60
+    budget.take("groq")
+    clock.now += 60
+    with pytest.raises(BudgetExceeded) as refused:
+        budget.take("groq")
+    assert refused.value.reason == "provider_day"
+    clock.now += 86_400
+    budget.take("groq")
+
+
+def test_generate_moves_to_gemini_once_groqs_share_is_used_and_then_refuses():
+    model_budget.reset_budget(ModelBudget(BudgetLimits(groq_calls_per_day=1, gemini_calls_per_day=1)))
+    session = FakeSession(groq=[groq_ok()], gemini=[gemini_ok()])
+
+    used = [llm.generate("hi", config=BOTH, session=session).provider for _ in range(2)]
+    assert used == ["groq", "gemini"]
+
+    with pytest.raises(llm.RateLimited) as refused:
+        llm.generate("hi", config=BOTH, session=session)
+    assert refused.value.reason == "provider_day"
+    assert len(session.calls) == 2
 
 
 @pytest.fixture
