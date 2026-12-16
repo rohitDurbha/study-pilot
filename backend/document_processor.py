@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 import document_parts
 import llm
 import study_kinds
+import study_visuals
 from json_reply import NoJSONFound, extract_json
 
 load_dotenv()
@@ -23,7 +24,7 @@ load_dotenv()
 # document_parts.PART_CHARS of text it stays under Groq's 8K tokens a minute.
 PART_MAX_TOKENS = 4096
 # Larger parts and scanned PDFs go to Gemini, which has no such small limit.
-SECTION_MAX_TOKENS = 8192
+SECTION_MAX_TOKENS = 12288
 
 # Vercel ends a request after 300 seconds. No part is started, or waited for,
 # after this many seconds (one call can take two 60 second timeouts), and the sections made until then are kept.
@@ -50,7 +51,9 @@ REPLY_FORMAT = """Return ONLY valid JSON in this exact format:
       "prerequisites": [],
       "estimated_read_min": 3,
       "kind": "science",
-      "level": "intro"
+      "level": "intro",
+      "key_ideas": {"big_idea": "...", "terms": [{"term": "...", "definition": "..."}], "example": "...", "misconception": "..."},
+      "visuals": []
     }
   ],
   "knowledge_graph": {
@@ -77,6 +80,8 @@ Also extract a knowledge graph of the concepts (kebab-case ids) with their prere
 
 {STRUCTURE_RULES}
 
+{study_visuals.INSTRUCTIONS}
+
 {REPLY_FORMAT}
 
 {sections} Do not split a thin topic into separate sections.
@@ -86,10 +91,8 @@ Also extract a knowledge graph of the concepts (kebab-case ids) with their prere
 
 
 def _how_many(chars: int) -> str:
-    if chars < 3_000:
-        return "Make 1 or 2 sections."
     if chars <= document_parts.PART_CHARS * 1.1:
-        return "Make 1 to 3 sections."
+        return "Make 1 or 2 sections."
     return "Make 2 to 4 sections."
 
 
@@ -126,8 +129,21 @@ def _string_list(value) -> list[str]:
     return [v for v in value if isinstance(v, str) and v.strip()] if isinstance(value, list) else []
 
 
-def read_reply(reply: str) -> dict:
+def _repaired(value):
+    """repair_latex for every string inside a value."""
+    if isinstance(value, str):
+        return repair_latex(value)
+    if isinstance(value, list):
+        return [_repaired(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _repaired(v) for k, v in value.items()}
+    return value
+
+
+def read_reply(reply: str, source: str | None = None) -> dict:
     """Parse one reply and keep only what has the right shape.
+
+    source is the text the reply was made from, which charts are checked against.
 
     A reply cut off at the token limit can still hold one whole section, so a
     result without a list of sections counts as no result.
@@ -147,6 +163,8 @@ def read_reply(reply: str) -> dict:
         minutes = section.get("estimated_read_min")
         if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 0 < minutes <= 120:
             section["estimated_read_min"] = 3
+        section["key_ideas"] = study_visuals.clean_key_ideas(_repaired(section.get("key_ideas")))
+        section["visuals"] = study_visuals.clean_visuals(section.get("visuals"), source)
         sections.append(section)
     if not sections:
         raise NoJSONFound("The model reply held no section with content")
@@ -226,7 +244,7 @@ def process_text_document(
                 part_prompt(part, audience, number, count, title, known), deadline, clock, sleep,
                 max_tokens=PART_MAX_TOKENS if small else SECTION_MAX_TOKENS,
             )
-            results.append(read_reply(reply))
+            results.append(read_reply(reply, part))
         except NoJSONFound as exc:
             # Usually a reply cut off at its token limit, so ask for less at once.
             pieces = document_parts.halves(part) if may_split and len(part) >= MIN_SPLIT_CHARS else [part]

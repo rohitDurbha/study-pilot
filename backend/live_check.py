@@ -247,8 +247,28 @@ UPLOAD_TEXT = """# Photosynthesis
 Plants turn light into chemical energy through photosynthesis. Chlorophyll in
 the chloroplasts absorbs mostly red and blue light. The light reactions split
 water, release oxygen and make ATP and NADPH. The Calvin cycle then uses that
-ATP and NADPH to fix carbon dioxide into sugar.
+ATP and NADPH to fix carbon dioxide into sugar. One glucose costs 18 ATP and
+12 NADPH.
+
+| Stage | Where | Makes |
+| --- | --- | --- |
+| Light reactions | Thylakoid | ATP, NADPH, oxygen |
+| Calvin cycle | Stroma | Sugar |
 """
+
+
+def extras_line(sections) -> str:
+    """What the model added to the sections, for the workflow log.
+
+    Only printed, because a model may fairly leave a visual out of a short note.
+    """
+    with_ideas = sum(1 for s in sections if s.get("key_ideas"))
+    tables = sum(1 for s in sections if "| ---" in (s.get("content") or "") or "|---" in (s.get("content") or ""))
+    visuals = [v.get("type", "?") for s in sections for v in s.get("visuals") or []]
+    return (
+        f"Of {len(sections)} sections, {with_ideas} have key ideas and {tables} kept a table. "
+        f"Visuals: {', '.join(visuals) or 'none'}"
+    )
 
 
 def multipart_upload(url, name, data: bytes, timeout=300):
@@ -291,6 +311,7 @@ def upload_note(base, request=http_request, post_file=multipart_upload, clock=ti
         problems.append(f"POST {base}/upload answered {status} with {str(body)[:300]}")
         return problems, None, []
     print(f"Stored {doc_id} with {len(sections)} sections")
+    print(extras_line(sections))
 
     status, _, stored = request(f"{base}/api/sections/{doc_id}")
     if status != 200:

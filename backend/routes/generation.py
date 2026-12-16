@@ -170,6 +170,8 @@ def upload_pdf():
                 estimated_read_min=section.get("estimated_read_min", 3),
                 kind=section["kind"],
                 level=section["level"],
+                key_ideas=section["key_ideas"],
+                visuals=section["visuals"],
             )
             db.add(sec)
 
@@ -191,6 +193,8 @@ def upload_pdf():
                 "estimated_read_min": section.get("estimated_read_min", 3),
                 "kind": section["kind"],
                 "level": section["level"],
+                "key_ideas": section["key_ideas"],
+                "visuals": section["visuals"],
                 "status": "not_started",
             })
 

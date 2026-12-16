@@ -29,10 +29,22 @@ SECTIONS = {
     "sections": [
         {
             "title": "Light reactions",
-            "content": "## Light reactions\n\nChlorophyll absorbs light and the cell makes ATP and NADPH.",
+            "content": "## Light reactions\n\nChlorophyll absorbs light and the cell makes ATP and NADPH.\n\n"
+                       "| Stage | Makes |\n| --- | --- |\n| Light reactions | ATP and NADPH |\n| Calvin cycle | Sugar |",
             "concepts": ["light-reactions"],
             "prerequisites": [],
             "estimated_read_min": 3,
+            "key_ideas": {
+                "big_idea": "Light energy is stored in ATP and NADPH.",
+                "terms": [{"term": "Chlorophyll", "definition": "The pigment that absorbs light"}],
+                "example": "A leaf in the sun splits water and releases oxygen.",
+                "misconception": "Plants take in oxygen for this step. They release it.",
+            },
+            "visuals": [{
+                "type": "diagram", "title": "From light to sugar",
+                "code": "flowchart LR\n  light[Light (sun)] --> atp[\"ATP and NADPH\"]\n  atp --> sugar[\"Sugar\"]",
+                "text": "Light becomes ATP and NADPH, which make sugar.",
+            }],
         },
         {
             "title": "Calvin cycle",
@@ -40,6 +52,19 @@ SECTIONS = {
             "concepts": ["calvin-cycle"],
             "prerequisites": ["light-reactions"],
             "estimated_read_min": 3,
+            # The walk's note holds both numbers, or the backend would drop the chart.
+            "visuals": [
+                {
+                    "type": "chart", "chart": "bar", "title": "What one sugar costs", "unit": "molecules",
+                    "data": [{"label": "ATP", "value": 18}, {"label": "NADPH", "value": 12}],
+                    "text": "One glucose costs 18 ATP and 12 NADPH.",
+                },
+                # Passes the backend's check, but Mermaid cannot draw it.
+                {
+                    "type": "diagram", "title": "A broken cycle", "code": "flowchart LR\n  a --> --> b",
+                    "text": "Carbon dioxide goes round the cycle and leaves as sugar.",
+                },
+            ],
         },
     ],
     "knowledge_graph": {"concepts": CONCEPTS},
@@ -148,6 +173,7 @@ KIND_SAMPLES = {
     },
 }
 
+CHAT_DIAGRAM = "Here is the idea.\n\n```mermaid\nflowchart TD\n  water[\"Water\"] --> oxygen[\"Oxygen\"]\n```"
 CHAT_ANSWER = "The Calvin cycle uses the ATP and NADPH that the light reactions make."
 
 
@@ -204,6 +230,8 @@ def reply_for(prompt: str) -> str:
         return json.dumps(MINI_GAME)
     if "knowledge graph" in p or '"concepts"' in p:
         return json.dumps({"concepts": CONCEPTS})
+    if "mermaid" in p:
+        return CHAT_DIAGRAM
     return CHAT_ANSWER
 
 

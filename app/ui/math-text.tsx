@@ -2,12 +2,18 @@
 
 import React from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { keepLineNumbers, needsMarkdown, normalizeMath } from '@/app/lib/math';
 
-export const remarkPlugins = [remarkMath];
+// Tables need the GitHub flavour. One tilde stays a tilde, as in "~5 cm".
+export const remarkPlugins: React.ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [
+  remarkMath,
+  [remarkGfm, { singleTilde: false }],
+];
+const inlineRemarkPlugins = [remarkMath];
 // A bad formula shows in red in place of breaking the whole page.
 export const rehypePlugins: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [
   [rehypeKatex, { throwOnError: false, strict: 'ignore', errorColor: 'var(--coral)' }],
@@ -35,7 +41,7 @@ export default function MathText({ children }: { children: string | null | undef
   if (!needsMarkdown(text)) return <span className="whitespace-pre-line">{text}</span>;
   return (
     <span className="whitespace-pre-line">
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={inline}>
+      <ReactMarkdown remarkPlugins={inlineRemarkPlugins} rehypePlugins={rehypePlugins} components={inline}>
         {keepLineNumbers(normalizeMath(text))}
       </ReactMarkdown>
     </span>

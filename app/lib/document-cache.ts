@@ -8,7 +8,7 @@
 // Browser storage can be missing or full, so every access is guarded and the
 // dashboard works the same without it.
 
-import type { KnowledgeGraph, StudySection } from '@/app/lib/api-types';
+import type { KeyIdeas, KnowledgeGraph, SectionVisual, StudySection } from '@/app/lib/api-types';
 
 export const CACHE_KEY = 'studypilot.documents.v1';
 /** Documents kept, newest first. */
@@ -28,6 +28,8 @@ export interface CachedSection {
   quiz_score: number | null;
   kind?: string;
   level?: string;
+  key_ideas?: KeyIdeas | null;
+  visuals?: SectionVisual[];
 }
 
 export interface CachedDocument {
@@ -125,6 +127,8 @@ export function toCachedDocument(
       quiz_score: s.quiz_score ?? null,
       kind: s.kind,
       level: s.level,
+      key_ideas: s.key_ideas ?? null,
+      visuals: s.visuals ?? [],
     })),
   };
 }

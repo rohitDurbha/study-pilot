@@ -18,7 +18,7 @@ import { predictFocus, ActivityTracker, focusWithActivity } from '@/app/lib/focu
 import { BackendError } from '@/app/services/backend-error';
 import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
-import type { ContentData, KnowledgeGraph, StudySection, UploadReply } from '@/app/lib/api-types';
+import type { ContentData, KnowledgeGraph, StudySection, TextData, UploadReply } from '@/app/lib/api-types';
 import {
   generateFlashcards,
   generateQuiz,
@@ -63,6 +63,7 @@ import {
   agentRecap,
 } from '@/app/services/agentService';
 import { welcomeBackMessage } from '@/app/lib/welcome-back';
+import { explainMessage, type ExplainMode } from '@/app/lib/explain';
 import { DEFAULT_AUDIENCE, readAudience, writeAudience, type Audience } from '@/app/lib/study-kinds';
 
 /**
@@ -80,6 +81,11 @@ async function withStoredDocument<T>(docId: string, call: () => Promise<T>): Pro
     if ((await restoreDocument(cached)).deleted) throw err;
     return call();
   }
+}
+
+/** What the reading view shows of a section. */
+function readingData({ title, content, key_ideas, visuals }: StudySection): TextData {
+  return { title, content, key_ideas, visuals };
 }
 
 function saveProgress(docId: string, sectionId: string, status: string, quizScore?: number) {
@@ -404,7 +410,7 @@ export default function Dashboard() {
     setCurrentContentType('text');
     setCurrentData({
       type: 'text',
-      data: { title: section.title, content: section.content },
+      data: readingData(section),
     });
     summaryTextRef.current = section.content;
 
@@ -494,7 +500,7 @@ export default function Dashboard() {
       const section = sectionsDataRef.current.find((s) => s.id === currentSectionId);
       if (section) {
         setCurrentContentType('text');
-        setCurrentData({ type: 'text', data: { title: section.title, content: section.content } });
+        setCurrentData({ type: 'text', data: readingData(section) });
       }
       return;
     }
@@ -747,6 +753,12 @@ export default function Dashboard() {
     }
   }, [documentId, currentSectionId, currentSectionTitle]);
 
+  // A passage selected in the reading view, on its way to the assistant.
+  const [explainRequest, setExplainRequest] = useState<{ id: number; message: string } | null>(null);
+  const handleExplain = useCallback((mode: ExplainMode, passage: string) => {
+    setExplainRequest((last) => ({ id: (last?.id ?? 0) + 1, message: explainMessage(mode, passage) }));
+  }, []);
+
   // Chat command handler
   const handleChatCommand = useCallback((command: string) => {
     switch (command) {
@@ -893,6 +905,7 @@ export default function Dashboard() {
           onContentTypeRequest={handleContentTypeRequest}
           onQuizComplete={handleQuizComplete}
           onSectionDone={handleSectionDone}
+          onExplain={handleExplain}
         />
 
         <AnimatePresence>
@@ -1000,6 +1013,7 @@ export default function Dashboard() {
           audience,
         }}
         onCommand={handleChatCommand}
+        request={explainRequest}
         onScrollToSection={(sectionId: string) => loadSection(sectionId)}
       />
     </div>

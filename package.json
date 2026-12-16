@@ -25,6 +25,7 @@
     "framer-motion": "^12.7.4",
     "katex": "^0.16.47",
     "lucide-react": "^0.501.0",
+    "mermaid": "^11.17.2",
     "next": "15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -32,6 +33,7 @@
     "reactflow": "^11.11.4",
     "recharts": "^2.15.3",
     "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "tailwind-merge": "^3.2.0",
     "tw-animate-css": "^1.2.5"

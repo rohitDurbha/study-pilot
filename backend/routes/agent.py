@@ -14,6 +14,7 @@ import agent_engine
 import database
 import prompt_limits
 import study_agent
+import study_visuals
 from database import ChatMessage, StudySession
 from routes.common import error_reply, json_body
 
@@ -99,6 +100,7 @@ def agent_chat():
                 audience=context.get("audience"),
             )
 
+        response_text = study_visuals.clean_answer(response_text)
         if session_id:
             db = database.SessionLocal()
             db.add(ChatMessage(session_id=session_id, role="assistant", content=response_text))

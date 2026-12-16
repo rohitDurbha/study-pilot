@@ -3,6 +3,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { remarkPlugins, rehypePlugins } from '../../math-text';
+import { markdownParts } from '../../markdown-parts';
+import SectionVisuals from '../../visuals/section-visuals';
+import KeyIdeasCard from './key-ideas';
+import ExplainSelection from './explain-selection';
+import type { ExplainMode } from '@/app/lib/explain';
 import { mathForSpeech, normalizeMath } from '@/app/lib/math';
 import { Volume2, VolumeX, Pause, Play, Loader2, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -12,6 +17,7 @@ import type { TextData } from '@/app/lib/api-types';
 interface TextContentProps {
   data: TextData;
   onSectionDone?: () => void;
+  onExplain?: (mode: ExplainMode, passage: string) => void;
 }
 
 function cleanMarkdown(content: string, title?: string): string {
@@ -33,6 +39,9 @@ function prepareForTTS(content: string): string {
   content = mathForSpeech(content);
   // Split by headings first — add a long pause after each heading
   const text = content
+    // Tables are read row by row, without their ruler line
+    .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*\|[\s:|-]*$/gm, '')
+    .replace(/^\s*\|(.+)\|\s*$/gm, (_, row: string) => row.split('|').map((cell) => cell.trim()).filter(Boolean).join(', ') + '.')
     // Convert headings to spoken form with pauses
     .replace(/#{1,6}\s+(.*?)$/gm, '\n\n$1.\n\n')
     // Strip formatting
@@ -79,11 +88,12 @@ function prepareForTTS(content: string): string {
     .trim();
 }
 
-export default function TextContent({ data, onSectionDone }: TextContentProps) {
+export default function TextContent({ data, onSectionDone, onExplain }: TextContentProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [progress, setProgress] = useState(0);
+  const readingRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -207,6 +217,10 @@ export default function TextContent({ data, onSectionDone }: TextContentProps) {
           )}
         </div>
 
+        {onExplain && <ExplainSelection within={readingRef} onExplain={onExplain} />}
+        <div ref={readingRef}>
+        <KeyIdeasCard ideas={data.key_ideas} />
+
         <div
           className="
             prose mt-8 max-w-none text-ink
@@ -221,15 +235,19 @@ export default function TextContent({ data, onSectionDone }: TextContentProps) {
             prose-pre:rounded-2xl prose-pre:bg-raised prose-pre:text-ink
             prose-blockquote:rounded-r-2xl prose-blockquote:border-l-4 prose-blockquote:border-sun prose-blockquote:bg-sun-soft prose-blockquote:px-5 prose-blockquote:py-3 prose-blockquote:not-italic prose-blockquote:text-ink
             prose-hr:border-line
+            prose-th:font-normal prose-th:text-ink-soft prose-td:text-ink prose-tr:border-line prose-thead:border-line
           "
         >
           <ReactMarkdown
             remarkPlugins={remarkPlugins}
             rehypePlugins={rehypePlugins}
-            components={{ strong: ({ children }) => <strong className="sp-mark">{children}</strong> }}
+            components={{ ...markdownParts, strong: ({ children }) => <strong className="sp-mark">{children}</strong> }}
           >
             {cleanMarkdown(data.content, data.title)}
           </ReactMarkdown>
+        </div>
+
+        <SectionVisuals visuals={data.visuals} />
         </div>
 
         {onSectionDone && (

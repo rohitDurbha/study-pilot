@@ -20,6 +20,33 @@ export interface KnowledgeGraph {
 /** Progress stages a section moves through. */
 export type SectionStatus = 'not_started' | 'in_progress' | 'read' | 'tested' | 'mastered';
 
+/** The card above a section, from backend/study_visuals.py. */
+export interface KeyIdeas {
+  big_idea: string;
+  terms: { term: string; definition: string }[];
+  example: string;
+  misconception: string;
+}
+
+interface VisualText {
+  title: string;
+  /** What the visual shows, read out and used when it cannot be drawn. */
+  text: string;
+}
+
+export interface ChartVisual extends VisualText {
+  type: 'chart';
+  chart: 'bar' | 'line';
+  unit: string;
+  data: { label: string; value: number }[];
+}
+
+/** A diagram, a chart, or the description of a diagram that could not be drawn. */
+export type SectionVisual =
+  | (VisualText & { type: 'diagram'; code: string })
+  | ChartVisual
+  | (VisualText & { type: 'text' });
+
 /** A study section as returned by POST /upload and GET /api/sections/<document_id>. */
 export interface StudySection {
   id: string;
@@ -34,6 +61,8 @@ export interface StudySection {
   /** What kind of material it is and how hard, from backend/study_kinds.py. */
   kind?: string;
   level?: string;
+  key_ideas?: KeyIdeas | null;
+  visuals?: SectionVisual[];
 }
 
 /** One row of GET /api/documents. */
@@ -53,6 +82,8 @@ export interface QuizPerformance {
 export interface TextData {
   title?: string;
   content: string;
+  key_ideas?: KeyIdeas | null;
+  visuals?: SectionVisual[];
 }
 
 export interface FlipCard {

@@ -146,6 +146,8 @@ class DocumentSection(Base):
     estimated_read_min = Column(Float, default=3)
     kind = Column(String)  # One of study_kinds.KINDS, empty on rows from before it was stored
     level = Column(String)  # One of study_kinds.LEVELS
+    key_ideas = Column(JSON)  # study_visuals.clean_key_ideas, empty on older rows
+    visuals = Column(JSON)  # study_visuals.clean_visuals
     created_at = Column(DateTime, default=datetime.utcnow)
 
     document = relationship("Document", back_populates="sections")
@@ -341,7 +343,7 @@ class DeletedDocument(Base):
 
 # Columns added to tables that already exist in hosted databases. create_all
 # only creates missing tables, so these are added one by one.
-ADDED_COLUMNS = (("document_sections", "kind"), ("document_sections", "level"))
+ADDED_COLUMNS = tuple(("document_sections", column) for column in ("kind", "level", "key_ideas", "visuals"))
 
 
 def add_missing_columns(engine) -> list[str]:

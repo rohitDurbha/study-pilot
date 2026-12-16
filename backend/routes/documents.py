@@ -15,6 +15,7 @@ import agent_engine
 import database
 import knowledge_graph
 import study_kinds
+import study_visuals
 from database import Document, DocumentSection, SectionProgress
 from routes.common import json_body
 
@@ -162,6 +163,8 @@ def restore_document(doc_id):
                 "estimated_read_min": read_min,
                 "kind": study_kinds.clean_kind(section.get("kind")),
                 "level": study_kinds.clean_level(section.get("level")),
+                "key_ideas": study_visuals.clean_key_ideas(section.get("key_ideas")),
+                "visuals": study_visuals.clean_visuals(section.get("visuals")),
             }
             db.add(DocumentSection(
                 id=row["id"],
@@ -174,6 +177,8 @@ def restore_document(doc_id):
                 estimated_read_min=row["estimated_read_min"],
                 kind=row["kind"],
                 level=row["level"],
+                key_ideas=row["key_ideas"],
+                visuals=row["visuals"],
             ))
             db.flush()
             db.add(SectionProgress(
@@ -358,6 +363,8 @@ def get_sections(document_id):
             "estimated_read_min": sec.estimated_read_min,
             "kind": study_kinds.clean_kind(sec.kind),
             "level": study_kinds.clean_level(sec.level),
+            "key_ideas": sec.key_ideas,
+            "visuals": sec.visuals or [],
             "status": prog.status if prog else "not_started",
             "quiz_score": prog.quiz_score if prog else None,
         })

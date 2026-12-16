@@ -532,3 +532,14 @@ def test_study_check_fails_when_the_session_report_loses_the_readings(capsys):
     out = capsys.readouterr().out
     assert "session report would be wrong" in out
     assert "'avg_focus_score': 0" in out and "'content_switches': 0" in out
+
+
+def test_the_log_says_what_the_model_added_to_the_sections():
+    sections = [
+        {"content": "| a |\n| --- |", "key_ideas": {"big_idea": "x"}, "visuals": [{"type": "diagram"}]},
+        {"content": "text", "key_ideas": None, "visuals": None},
+    ]
+    assert live_check.extras_line(sections) == (
+        "Of 2 sections, 1 have key ideas and 1 kept a table. Visuals: diagram"
+    )
+    assert live_check.extras_line([]).endswith("none")

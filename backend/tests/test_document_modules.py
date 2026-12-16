@@ -99,7 +99,7 @@ def test_text_past_the_largest_size_is_named_in_the_last_section(replies):
 def test_a_pdf_with_text_is_read_here_and_in_parts(replies, monkeypatch):
     queue, calls = replies
     queue += [section_reply("A"), section_reply("B"), section_reply("C")]
-    monkeypatch.setattr(llm, "pdf_to_text", lambda data: long_text(14_000))
+    monkeypatch.setattr(llm, "pdf_to_text", lambda data: long_text(11_000))
 
     document_processor.process_document(b"%PDF-1.4", "cells.pdf")
 

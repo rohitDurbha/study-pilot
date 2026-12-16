@@ -11,6 +11,7 @@ import MiniGameContent from './content/mini-game-content';
 import MindmapContent from './content/mindmap-content';
 import { Spinner } from '../dashboard/redirect';
 import type { ContentData } from '@/app/lib/api-types';
+import type { ExplainMode } from '@/app/lib/explain';
 import { spring, swap } from '../motion';
 
 interface MainDisplayProps {
@@ -20,6 +21,7 @@ interface MainDisplayProps {
   onContentTypeRequest?: (type: string) => void;
   onQuizComplete?: (score: number, total: number) => void;
   onSectionDone?: () => void;
+  onExplain?: (mode: ExplainMode, passage: string) => void;
 }
 
 const CONTENT_TABS = [
@@ -51,6 +53,7 @@ export default function MainDisplay({
   onContentTypeRequest,
   onQuizComplete,
   onSectionDone,
+  onExplain,
 }: MainDisplayProps) {
   const [activeTab, setActiveTab] = useState<string>('text');
 
@@ -67,7 +70,7 @@ export default function MainDisplay({
     if (!contentData) return <DefaultDisplay onUpload={onUpload} />;
     switch (contentData.type) {
       case 'text':
-        return <TextContent data={contentData.data} onSectionDone={onSectionDone} />;
+        return <TextContent data={contentData.data} onSectionDone={onSectionDone} onExplain={onExplain} />;
       case 'flipcard':
         return <FlipCardContent data={contentData.data} />;
       case 'mindmap':

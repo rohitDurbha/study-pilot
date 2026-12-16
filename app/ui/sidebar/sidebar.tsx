@@ -290,7 +290,13 @@ export default function Sidebar({
       )}
 
       {knowledgeGraph?.concepts && sections.length > 0 && (
-        <KnowledgeGraphMini concepts={knowledgeGraph.concepts} sections={sections} />
+        <KnowledgeGraphMini
+          // A new document starts with no concept picked.
+          key={sections[0].id}
+          concepts={knowledgeGraph.concepts}
+          sections={sections}
+          onSectionClick={onSectionClick}
+        />
       )}
 
       {sources.length === 0 && sections.length === 0 && (

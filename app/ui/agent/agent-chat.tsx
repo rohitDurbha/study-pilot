@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp, BookOpen, Zap, MessageCircle, Minus, Maximize2, Minimize2, ChevronDown } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { remarkPlugins, rehypePlugins } from '../math-text';
+import { markdownParts } from '../markdown-parts';
 import { normalizeMath } from '@/app/lib/math';
 import { chatWithAgent, getChatHistory, AgentContext, ChatSource } from '@/app/services/agentService';
 import { BackendError } from '@/app/services/backend-error';
@@ -26,6 +27,8 @@ interface AgentChatProps {
   onScrollToSection?: (sectionId: string) => void;
   /** Distance from the right edge, so the chat clears the focus panel. */
   rightOffset?: number;
+  /** A question asked from outside the chat. A new id opens the chat and sends it. */
+  request?: { id: number; message: string } | null;
 }
 
 /** Answer text with numbered citation badges that preview and open their source. */
@@ -100,7 +103,7 @@ const QUICK = [
   { label: 'Next section', cmd: 'next_section' },
 ];
 
-export default function AgentChat({ context, sessionId, isVisible, onCommand, onScrollToSection, rightOffset = 20 }: AgentChatProps) {
+export default function AgentChat({ context, sessionId, isVisible, onCommand, onScrollToSection, rightOffset = 20, request = null }: AgentChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -124,6 +127,30 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
+
+  const ask = async (userMessage: string, mode: 'rag' | 'full_context') => {
+    setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
+    setIsLoading(true);
+    try {
+      const result = await chatWithAgent(userMessage, sessionId, context, mode);
+      setMessages((prev) => [...prev, { role: 'assistant', content: result.response, sources: result.sources, pipeline: mode }]);
+    } catch (err) {
+      const content = err instanceof BackendError ? err.message : 'The assistant could not answer just now. Please send the question again.';
+      setMessages((prev) => [...prev, { role: 'assistant', content }]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const lastRequest = useRef(0);
+  useEffect(() => {
+    if (!request || request.id === lastRequest.current || isLoading) return;
+    lastRequest.current = request.id;
+    setIsOpen(true);
+    // Explaining needs more than the retrieved passages, so it reads the whole section.
+    void ask(request.message, 'full_context');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ask reads the latest context when it runs
+  }, [request, isLoading]);
 
   if (!isVisible) return null;
 
@@ -152,17 +179,7 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
       }
     }
 
-    setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
-    setIsLoading(true);
-    try {
-      const result = await chatWithAgent(userMessage, sessionId, context, pipeline);
-      setMessages((prev) => [...prev, { role: 'assistant', content: result.response, sources: result.sources, pipeline }]);
-    } catch (err) {
-      const content = err instanceof BackendError ? err.message : 'The assistant could not answer just now. Please send the question again.';
-      setMessages((prev) => [...prev, { role: 'assistant', content }]);
-    } finally {
-      setIsLoading(false);
-    }
+    await ask(userMessage, pipeline);
   };
 
   const width = isLarge ? 640 : 440;
@@ -237,7 +254,7 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
                   <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                     <div
                       className={`max-w-[85%] rounded-[1.25rem] px-4 py-2.5 text-[0.95rem] leading-relaxed ${
-                        msg.role === 'user' ? 'rounded-br-md bg-sky text-on-sky' : 'rounded-bl-md bg-raised text-ink'
+                        msg.role === 'user' ? 'whitespace-pre-line rounded-br-md bg-sky text-on-sky' : 'rounded-bl-md bg-raised text-ink'
                       }`}
                     >
                       {msg.role === 'assistant' ? (
@@ -245,7 +262,7 @@ export default function AgentChat({ context, sessionId, isVisible, onCommand, on
                           {msg.sources && msg.sources.length > 0 ? (
                             <CitationText content={msg.content} sources={msg.sources} onNavigate={onScrollToSection} />
                           ) : (
-                            <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins}>
+                            <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownParts}>
                               {normalizeMath(msg.content)}
                             </ReactMarkdown>
                           )}

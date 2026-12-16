@@ -2,7 +2,7 @@
 
 Groq's free tier takes 8,000 tokens a minute, prompt and reply together, so a
 whole chapter never fits one request. A part is at most PART_CHARS characters
-(about 2,000 tokens) for a normal document. A longer one gets larger parts
+(about 1,600 tokens) for a normal document. A longer one gets larger parts
 rather than more of them, because the free tiers allow few requests a day, and
 those larger parts are taken by Gemini. Text past MAX_PARTS of the largest
 size is left out, and the caller says so in the last section.
@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-PART_CHARS = 8_000
+PART_CHARS = 6_500
 MAX_PART_CHARS = 20_000
 MAX_PARTS = 6
 # A last part shorter than this joins the one before it, which saves a request.

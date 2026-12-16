@@ -198,7 +198,9 @@ def test_a_hosted_database_from_before_gains_the_columns_and_keeps_its_rows(tmp_
         connection.execute(text(OLD_SECTIONS))
         connection.execute(text("INSERT INTO document_sections (id, title) VALUES ('s1', 'Cells')"))
 
-    assert database.add_missing_columns(engine) == ["document_sections.kind", "document_sections.level"]
+    assert database.add_missing_columns(engine) == [
+        f"document_sections.{column}" for column in ("kind", "level", "key_ideas", "visuals")
+    ]
     assert database.add_missing_columns(engine) == []
 
     assert {"kind", "level"} <= {c["name"] for c in inspect(engine).get_columns("document_sections")}

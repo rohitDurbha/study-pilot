@@ -1,5 +1,7 @@
 // Walks a student's path through the dashboard in headless Chromium: upload a
-// note through the upload dialog, open every study tab, move to the next
+// note through the upload dialog, check its key ideas, table, diagram and
+// chart (and that a diagram Mermaid refuses shows as text), have a selected
+// passage explained, open a concept's section, open every study tab, move to the next
 // section, ask the assistant a question, then upload a second note and read
 // it, and end the study session and check its report. It then leaves for
 // another tab and checks that the focus score drops to 0, that one reminder
@@ -44,7 +46,8 @@ export const TABS = [
 export const NOTE = `# Photosynthesis
 
 Plants capture light with chlorophyll. The light reactions make ATP and NADPH,
-and the Calvin cycle uses them to fix carbon dioxide into sugar.
+and the Calvin cycle uses them to fix carbon dioxide into sugar. One glucose
+costs 18 ATP and 12 NADPH.
 `;
 
 /** The recipe's steps in order, as backend/fake_model_server.py answers them. */
@@ -189,6 +192,41 @@ async function main() {
     await step('uploading a note', async () => {
       sections = await upload(notes[0]);
     });
+    await step('key ideas, a table and a diagram in the reading view', async () => {
+      await page.getByRole('region', { name: 'Key ideas' }).getByText('Light energy is stored').waitFor({ timeout: 10000 });
+      await page.locator('article .prose table td', { hasText: 'ATP and NADPH' }).waitFor({ timeout: 10000 });
+      const svg = page.locator('figure[data-visual=diagram] svg');
+      await svg.waitFor({ timeout: 60000 });
+      if (!(await svg.textContent()).includes('Light (sun)')) throw new Error('the diagram lost its labels');
+    });
+    await step('the diagram is drawn again in the dark theme', async () => {
+      const fill = () => page.locator('figure[data-visual=diagram] svg .node rect').first().evaluate((el) => getComputedStyle(el).fill);
+      const light = await fill();
+      await page.evaluate(() => document.documentElement.classList.add('dark'));
+      await page.waitForTimeout(1500);
+      const dark = await fill();
+      await page.screenshot({ path: 'browser-study-dark.png' });
+      await page.evaluate(() => document.documentElement.classList.remove('dark'));
+      if (light === dark) throw new Error(`the boxes stayed ${light}`);
+    });
+    await step('explaining a selected passage with a diagram', async () => {
+      await page.locator('article .prose p').first().evaluate((p) => window.getSelection().selectAllChildren(p));
+      const asked = page.waitForResponse((res) => res.url().includes('/api/agent/chat'), { timeout: 60000 });
+      const toolbar = page.getByRole('toolbar', { name: 'Explain this passage' });
+      await toolbar.waitFor({ timeout: 10000 });
+      const [bar, passage] = [await toolbar.boundingBox(), await page.locator('article .prose p').first().boundingBox()];
+      const gap = Math.max(passage.y - (bar.y + bar.height), bar.y - (passage.y + passage.height));
+      if (gap < 0 || gap > 40) throw new Error(`the buttons are ${gap}px from the passage`);
+      await toolbar.getByRole('button', { name: 'Diagram' }).click({ timeout: 10000 });
+      const res = await asked;
+      if (res.status() !== 200) throw new Error(`POST /api/agent/chat answered ${res.status()}`);
+      const { message } = res.request().postDataJSON();
+      if (!message.includes('Chlorophyll absorbs light')) throw new Error(`the passage was not sent: ${message}`);
+      const chat = page.getByRole('region', { name: 'Study Assistant' });
+      await chat.locator('svg[id^=sp-diagram]').waitFor({ timeout: 30000 });
+      await chat.getByRole('button', { name: 'Minimise assistant' }).click();
+      await chat.waitFor({ state: 'detached', timeout: 10000 });
+    });
     for (const tab of TABS) {
       await step(`the ${tab.name} tab`, async () => {
         await page.getByRole('button', { name: tab.name, exact: true }).click();
@@ -202,6 +240,23 @@ async function main() {
         await page.getByRole('heading', { name: sections[1].title }).first().waitFor({ timeout: 15000 });
       });
     }
+    await step('a concept opens its section, which draws a chart and puts a broken diagram in words', async () => {
+      const concepts = page.getByRole('region', { name: 'Concepts' });
+      await concepts.getByRole('button', { name: 'Light reactions' }).click();
+      await page.getByRole('heading', { name: 'Light reactions', level: 1 }).waitFor({ timeout: 15000 });
+      await concepts.getByRole('button', { name: 'Calvin cycle' }).click();
+      await page.getByRole('heading', { name: 'Calvin cycle', level: 1 }).waitFor({ timeout: 15000 });
+      await concepts.getByRole('region', { name: 'About Calvin cycle' }).getByRole('button', { name: 'Light reactions', exact: true }).waitFor({ timeout: 5000 });
+      const chart = page.locator('figure[data-visual=chart]');
+      await chart.locator('.recharts-bar-rectangle').nth(1).waitFor({ timeout: 30000 });
+      await chart.locator('.recharts-xAxis').getByText('NADPH', { exact: true }).waitFor({ timeout: 5000 });
+      const broken = page.locator('figure[data-visual=diagram]');
+      await broken.getByText('Carbon dioxide goes round the cycle').waitFor({ timeout: 30000 });
+      await page.locator('figure[data-visual=diagram] .sp-shimmer').waitFor({ state: 'detached', timeout: 30000 });
+      if (await broken.locator('svg').count()) throw new Error('the broken diagram was drawn');
+      await page.waitForTimeout(600); // the reading view fades in
+      await page.screenshot({ path: 'browser-study-visuals.png' });
+    });
     await step('asking the assistant', async () => {
       await page.getByRole('button', { name: /Study Assistant/ }).first().click();
       const box = page.getByPlaceholder(/Search/);

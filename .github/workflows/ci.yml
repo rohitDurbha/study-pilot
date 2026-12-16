@@ -202,5 +202,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-study
-          path: /tmp/browser-study/browser-study.png
+          path: /tmp/browser-study/browser-study*.png
           if-no-files-found: ignore
