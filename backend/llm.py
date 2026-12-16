@@ -294,6 +294,12 @@ def _describe(exc: Exception) -> str:
     return str(exc) or exc.__class__.__name__
 
 
+def estimated_tokens(system: str | None, history: Sequence[Mapping[str, str]], max_tokens: int) -> int:
+    """Prompt tokens at about four characters each, plus the longest reply allowed."""
+    chars = len(system or "") + sum(len(m["content"]) for m in history)
+    return chars // 4 + max_tokens
+
+
 USAGE_HEADER = "X-Model-Usage"
 
 
@@ -364,11 +370,18 @@ def generate(
     http = session or requests.Session()
     failures = []
     refusals = []
+    too_large = 0
+    size = estimated_tokens(system, history, max_tokens)
     try:
         for provider in providers:
             try:
-                budget.take(provider)
+                booking = budget.take(provider, size)
             except model_budget.BudgetExceeded as exc:
+                if exc.reason == "provider_size":
+                    logger.info("Skipping %s, %s", provider, exc)
+                    failures.append(f"{provider} skipped, {exc}")
+                    too_large += 1
+                    continue
                 logger.warning("Skipping %s, its share of the free tier is used up (%s)", provider, exc.reason)
                 failures.append(f"{provider} skipped, its share of the free tier is used up")
                 refusals.append(exc)
@@ -378,7 +391,9 @@ def generate(
                     config, http, system, history, max_tokens, pdf_bytes, json_mode
                 )
                 record_usage(response)
-                budget.spend(response.input_tokens + response.output_tokens)
+                spent = response.input_tokens + response.output_tokens
+                budget.settle(booking, spent)
+                budget.spend(spent)
                 return response
             except ProviderSkipped as exc:
                 logger.info("Skipping %s because %s", provider, exc)
@@ -391,7 +406,8 @@ def generate(
         if session is None:
             http.close()
 
-    if len(refusals) == len(providers):
+    # Waiting only helps when nothing but a used up share stood in the way.
+    if refusals and len(refusals) + too_large == len(failures):
         soonest = min(refusals, key=lambda exc: exc.retry_after)
         raise RateLimited(str(soonest), soonest.reason, soonest.retry_after)
     raise LLMError("Every provider failed. " + "; ".join(failures))

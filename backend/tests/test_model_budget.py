@@ -20,7 +20,7 @@ class Clock:
 
 
 def test_limits_default_and_read_from_the_environment():
-    assert model_budget.load_limits({}) == BudgetLimits(6, 40, 120_000, 8, 60, 8, 60)
+    assert model_budget.load_limits({}) == BudgetLimits(6, 40, 120_000, 8, 60, 7_600, 8, 60)
     limits = model_budget.load_limits({
         "MODEL_CALLS_PER_MINUTE_PER_CLIENT": "3",
         "MODEL_CALLS_PER_DAY_PER_CLIENT": "0",
@@ -123,6 +123,41 @@ def test_a_provider_share_resets_after_a_minute_and_at_utc_midnight():
     assert refused.value.reason == "provider_day"
     clock.now += 86_400
     budget.take("groq")
+
+
+def test_groq_calls_are_booked_by_the_tokens_they_may_use():
+    clock = Clock()
+    budget = ModelBudget(BudgetLimits(groq_tokens_per_minute=7_000), clock)
+    first = budget.take("groq", 5_000)
+    with pytest.raises(BudgetExceeded) as refused:
+        budget.take("groq", 3_000)
+    assert (refused.value.reason, refused.value.retry_after) == ("provider_minute", 60)
+
+    # The call used less than it might have, so the next one fits.
+    budget.settle(first, 1_200)
+    clock.now += 10
+    budget.take("groq", 3_000)
+    with pytest.raises(BudgetExceeded) as refused:
+        budget.take("groq", 4_000)
+    assert refused.value.retry_after == 50
+    clock.now += 50
+    budget.take("groq", 4_000)
+
+    with pytest.raises(BudgetExceeded) as refused:
+        budget.take("groq", 7_001)
+    assert refused.value.reason == "provider_size"
+    budget.take("gemini", 90_000)
+
+
+def test_a_request_too_large_for_groq_goes_to_gemini_without_asking_groq():
+    session = FakeSession(gemini=[gemini_ok("from gemini")])
+    model_budget.reset_budget(ModelBudget(BudgetLimits()))
+    reply = llm.generate("x" * 40_000, max_tokens=4_096, config=BOTH, session=session)
+    assert reply.provider == "gemini"
+    only_groq = llm.LLMConfig(groq_api_key="gk")
+    with pytest.raises(llm.LLMError) as failed:
+        llm.generate("x" * 40_000, max_tokens=4_096, config=only_groq, session=FakeSession([]))
+    assert not isinstance(failed.value, llm.RateLimited)
 
 
 def test_generate_moves_to_gemini_once_groqs_share_is_used_and_then_refuses():

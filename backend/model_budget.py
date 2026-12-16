@@ -14,6 +14,9 @@ call spent afterwards. These limits apply, each turned off by setting it to 0.
                                        spend per UTC day on this backend instance
     GROQ_CALLS_PER_MINUTE              default 8, requests this instance sends to Groq in 60 seconds
     GROQ_CALLS_PER_DAY                 default 60, requests this instance sends to Groq per UTC day
+    GROQ_TOKENS_PER_MINUTE             default 7600, prompt plus reply tokens sent to Groq in 60
+                                       seconds. Groq counts the longest reply a request allows,
+                                       so a call is booked at that size and corrected afterwards
     GEMINI_CALLS_PER_MINUTE            default 8, the same for Gemini
     GEMINI_CALLS_PER_DAY               default 60, the same for Gemini
 
@@ -54,6 +57,7 @@ DEFAULT_CALLS_PER_DAY = 40
 DEFAULT_TOKENS_PER_DAY = 120_000
 DEFAULT_PROVIDER_CALLS_PER_MINUTE = 8
 DEFAULT_PROVIDER_CALLS_PER_DAY = 60
+DEFAULT_GROQ_TOKENS_PER_MINUTE = 7_600
 
 MINUTE = 60.0
 DAY = 86_400.0
@@ -66,6 +70,7 @@ class BudgetLimits:
     tokens_per_day: int = DEFAULT_TOKENS_PER_DAY
     groq_calls_per_minute: int = DEFAULT_PROVIDER_CALLS_PER_MINUTE
     groq_calls_per_day: int = DEFAULT_PROVIDER_CALLS_PER_DAY
+    groq_tokens_per_minute: int = DEFAULT_GROQ_TOKENS_PER_MINUTE
     gemini_calls_per_minute: int = DEFAULT_PROVIDER_CALLS_PER_MINUTE
     gemini_calls_per_day: int = DEFAULT_PROVIDER_CALLS_PER_DAY
 
@@ -74,6 +79,10 @@ class BudgetLimits:
         if name == "groq":
             return self.groq_calls_per_minute, self.groq_calls_per_day
         return self.gemini_calls_per_minute, self.gemini_calls_per_day
+
+    def provider_tokens(self, name: str) -> int:
+        """Tokens this instance may send to a provider per minute, 0 for no limit."""
+        return self.groq_tokens_per_minute if name == "groq" else 0
 
 
 def _limit(env: Mapping[str, str], name: str, default: int) -> int:
@@ -94,6 +103,7 @@ def load_limits(env: Mapping[str, str] | None = None) -> BudgetLimits:
         tokens_per_day=_limit(env, "MODEL_TOKENS_PER_DAY", DEFAULT_TOKENS_PER_DAY),
         groq_calls_per_minute=_limit(env, "GROQ_CALLS_PER_MINUTE", DEFAULT_PROVIDER_CALLS_PER_MINUTE),
         groq_calls_per_day=_limit(env, "GROQ_CALLS_PER_DAY", DEFAULT_PROVIDER_CALLS_PER_DAY),
+        groq_tokens_per_minute=_limit(env, "GROQ_TOKENS_PER_MINUTE", DEFAULT_GROQ_TOKENS_PER_MINUTE),
         gemini_calls_per_minute=_limit(env, "GEMINI_CALLS_PER_MINUTE", DEFAULT_PROVIDER_CALLS_PER_MINUTE),
         gemini_calls_per_day=_limit(env, "GEMINI_CALLS_PER_DAY", DEFAULT_PROVIDER_CALLS_PER_DAY),
     )
@@ -102,8 +112,9 @@ def load_limits(env: Mapping[str, str] | None = None) -> BudgetLimits:
 class BudgetExceeded(Exception):
     """A model call was refused before it was made.
 
-    reason is "client_minute", "client_day", "daily_tokens", "provider_minute"
-    or "provider_day", and retry_after is how many whole seconds until the call would be allowed.
+    reason is "client_minute", "client_day", "daily_tokens", "provider_minute",
+    "provider_day" or "provider_size" (one request over a whole minute's tokens,
+    which waiting does not help), and retry_after is how many whole seconds until the call would be allowed.
     """
 
     def __init__(self, message: str, reason: str, retry_after: int):
@@ -129,6 +140,7 @@ class ModelBudget:
         self._recent: dict[str, deque] = {}
         self._provider_today: dict[str, int] = {}
         self._provider_recent: dict[str, deque] = {}
+        self._provider_tokens: dict[str, deque] = {}
 
     def _roll_day(self, now: float) -> None:
         day = int(now // DAY)
@@ -179,9 +191,14 @@ class ModelBudget:
             self._calls_today[client] = self._calls_today.get(client, 0) + 1
             self._prune(now)
 
-    def take(self, provider: str) -> None:
-        """Count one request to a provider, or raise BudgetExceeded when its share is used up."""
+    def take(self, provider: str, tokens: int = 0) -> list | None:
+        """Count one request to a provider, or raise BudgetExceeded when its share is used up.
+
+        tokens is the size of the prompt plus the longest reply it allows. The
+        returned booking goes to settle() once the real size is known.
+        """
         per_minute, per_day = self.limits.provider(provider)
+        tokens_per_minute = self.limits.provider_tokens(provider)
         with self._lock:
             now = self._clock()
             self._roll_day(now)
@@ -203,8 +220,43 @@ class ModelBudget:
                     "provider_minute",
                     wait + 0.999,
                 )
+            booking = None
+            if tokens_per_minute and tokens:
+                if tokens > tokens_per_minute:
+                    raise BudgetExceeded(
+                        f"The request needs about {tokens} tokens, over the {tokens_per_minute} a minute {provider} allows.",
+                        "provider_size",
+                        1,
+                    )
+                booked = self._provider_tokens.setdefault(provider, deque())
+                while booked and now - booked[0][0] >= MINUTE:
+                    booked.popleft()
+                over = sum(size for _, size in booked) + tokens - tokens_per_minute
+                if over > 0:
+                    # Wait until enough of the oldest calls leave the minute.
+                    wait = MINUTE
+                    for at, size in booked:
+                        over -= size
+                        if over <= 0:
+                            wait = MINUTE - (now - at)
+                            break
+                    raise BudgetExceeded(
+                        "Many students are using the study model right now. "
+                        f"Please wait {max(1, round(wait))} seconds and try again.",
+                        "provider_minute",
+                        wait + 0.999,
+                    )
+                booking = [now, tokens]
+                booked.append(booking)
             recent.append(now)
             self._provider_today[provider] = self._provider_today.get(provider, 0) + 1
+            return booking
+
+    def settle(self, booking: list | None, tokens: int) -> None:
+        """Replace a booking's estimate with the tokens the call really used."""
+        if booking is not None:
+            with self._lock:
+                booking[1] = max(0, int(tokens))
 
     def spend(self, tokens: int) -> None:
         """Add the input and output tokens a finished call used to today's total."""

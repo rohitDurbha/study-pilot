@@ -37,3 +37,9 @@ def test_a_reply_without_json_raises_a_value_error():
         extract_json("")
     with pytest.raises(ValueError):
         extract_json(None)
+
+
+def test_latex_backslashes_the_model_forgot_to_escape_are_put_right():
+    assert extract_json(r'{"a": "\sqrt{2} and \\alpha", "b": "line\nnext \"q\""}') == {
+        "a": r"\sqrt{2} and \alpha", "b": 'line\nnext "q"',
+    }

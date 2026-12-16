@@ -70,6 +70,8 @@ The live site is public, and every generated flashcard set, quiz, mind map, game
 
 Each request is also kept small enough for Groq's 8K tokens a minute, because a request over it is refused by Groq and then spends Gemini's daily allowance instead. `backend/prompt_limits.py` cuts the section text for flashcards, quizzes, mind maps and games to 12,000 characters (`MODEL_STUDY_TEXT_CHARS`, about 3,000 tokens), refuses a chat message over 2,000 characters with HTTP 400 and `"reason": "too_long"` (`MODEL_CHAT_MESSAGE_CHARS`, and the chat box stops at the same length), and sends the agent only the newest chat turns that fit in 6,000 characters and 12 turns (`MODEL_CHAT_HISTORY_CHARS`, `MODEL_CHAT_HISTORY_TURNS`). Titles, concept names and numbers from the browser are trimmed or clamped as well. When a request names a section that is stored for its document, the generators read the stored text and ignore the text the browser sent, so nobody can put cards made from other text into the cache that every student of that document is served.
 
+An upload is read in parts. `backend/document_parts.py` cuts the text at headings, paragraphs, tables and code blocks into parts of up to 8,000 characters (about 2,000 tokens), and `backend/document_processor.py` sends them one after another with at most 4,096 tokens of reply each, so a part fits Groq's minute. `GROQ_TOKENS_PER_MINUTE` (7,600) books the prompt and the longest reply before each call and corrects the number afterwards, and a call that does not fit the rest of the minute goes to Gemini without asking Groq. A document makes at most six parts, so a longer one gets larger parts (up to 20,000 characters, taken by Gemini), and anything past about 120,000 characters is left out with a note at the end of the last section. PDF text is read with pypdf, and only a scanned PDF without a text layer is sent whole to Gemini.
+
 ### Study tools that fit the material
 
 The upload call also names the kind of each section (math, science, programming, history and humanities, language, business, a step by step procedure, or general) and how hard it is, so this spends no extra model call. The kind shows as a tag in the study path and picks the prompts in `backend/study_prompts.py`. Math gets worked problems, programming gets snippets to predict, history gets causes and dates, languages get words in context, and the game for a procedure asks for its steps in order. The assistant hears the kind and level too. The **Write for** setting in the sidebar picks the reader (younger student, high school, college or adult learner) for new uploads, study tools and answers, and is remembered in the browser. Each reader has a separate cached copy of the study tools.
@@ -209,6 +211,7 @@ backend/
   smoke_llm.py            live check that each provider answers
   check_imports.py        imports every module to catch missing packages
   database.py             SQLAlchemy models stored in SQLite
+  document_parts.py       cuts a long document into parts that fit the free tiers
   document_processor.py   turns PDFs and text into structured sections
   study_agent.py          chat agent with full context and RAG modes
   agent_engine.py         deterministic decisions for the study agent

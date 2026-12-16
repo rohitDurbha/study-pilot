@@ -135,6 +135,8 @@ def upload_pdf():
         else:
             # Text or Markdown file — read as text
             text_content = file_bytes.decode('utf-8')
+            if not text_content.strip():
+                return jsonify({"error": "The file holds no text"}), 400
             result = process_text_document(text_content, filename, audience)
 
         doc_id = f"doc-{uuid.uuid4()}"

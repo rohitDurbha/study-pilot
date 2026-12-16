@@ -267,6 +267,8 @@ def multipart_upload(url, name, data: bytes, timeout=300):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             status, text = resp.status, resp.read().decode("utf-8", "replace")
+            spent = _usage_header(dict(resp.headers))
+            print(f"{name} cost {spent or 'an unknown number of tokens'}")
     except urllib.error.HTTPError as exc:
         status, text = exc.code, exc.read().decode("utf-8", "replace")
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
