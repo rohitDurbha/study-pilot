@@ -292,6 +292,14 @@ async function main() {
       await report.getByRole('button', { name: 'Keep studying' }).click();
       if ((await started).status() !== 200) throw new Error('no fresh session started after the report');
     });
+    await step('without a camera the focus panel still shows a score', async () => {
+      // Headless Chromium has no camera, so this score comes only from how
+      // the walk reads, scrolls and answers.
+      const panel = page.getByRole('region', { name: 'Focus', exact: true });
+      await panel.getByText(/judged from how you read and answer/).waitFor({ timeout: 10000 });
+      const score = (await panel.locator('span.text-3xl').innerText()).trim();
+      if (!/^\d+$/.test(score) || Number(score) < 35) throw new Error(`the focus panel shows "${score}" without a camera`);
+    });
     await step('leaving the tab drops focus to 0 and sends one reminder', async () => {
       // The page offers reminders once a session starts, and turning them on
       // asks the (stubbed) browser, which grants them.

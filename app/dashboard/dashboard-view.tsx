@@ -14,7 +14,8 @@ import AgentCard from '@/app/ui/agent/agent-card';
 import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import SessionReport from '@/app/ui/session/session-report';
-import { predictFocus, ActivityTracker, focusWithActivity } from '@/app/lib/focus-detection';
+import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
+import { FocusModel, expectedReadingMs, type FocusReadout } from '@/app/lib/focus-detection/focus-model';
 import { BackendError } from '@/app/services/backend-error';
 import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
@@ -84,6 +85,12 @@ async function withStoredDocument<T>(docId: string, call: () => Promise<T>): Pro
 }
 
 /** What the reading view shows of a section. */
+/** How far down a scrolling element is, 0 to 1, or null when it fits without scrolling. */
+function scrollProgress(el: HTMLElement): number | null {
+  const room = el.scrollHeight - el.clientHeight;
+  return room > 8 ? el.scrollTop / room : null;
+}
+
 function readingData({ title, content, key_ideas, visuals }: StudySection): TextData {
   return { title, content, key_ideas, visuals };
 }
@@ -217,6 +224,11 @@ export default function Dashboard() {
   const focusLowSince = useRef<number | null>(null);
   const focusHistoryRef = useRef<{ score: number; timestamp: number }[]>([]);
   const activityTrackerRef = useRef<ActivityTracker | null>(null);
+  // One score from the camera (when it is on) and from how the student reads,
+  // scrolls and answers, so focus is tracked without a camera too.
+  const focusModelRef = useRef<FocusModel | null>(null);
+  if (!focusModelRef.current) focusModelRef.current = new FocusModel();
+  const [focusReadout, setFocusReadout] = useState<FocusReadout | null>(null);
   const [knowledgeGraph, setKnowledgeGraph] = useState<KnowledgeGraph | null>(null);
 
   // Time on another tab or app counts as lost focus. The camera cannot see the
@@ -256,6 +268,7 @@ export default function Dashboard() {
 
     tracker.onAwayChange((away) => {
       awayRef.current = away;
+      focusModelRef.current?.noteAway(away);
       setIsAwayFromPage(away);
       remindersRef.current?.setAway(away);
       if (away) {
@@ -288,10 +301,29 @@ export default function Dashboard() {
     const onPageHide = () => void recorder.finish(true);
     window.addEventListener('pagehide', onPageHide);
 
+    // Key presses, clicks, touches and scrolls feed the focus model. Pointer
+    // moves do not, because they also reach a window in the background.
+    const model = focusModelRef.current!;
+    const onInput = () => model.noteInput();
+    const onScroll = (event: Event) => {
+      model.noteInput();
+      const el = event.target;
+      if (el instanceof HTMLElement && el.dataset.readingScroll !== undefined) model.noteScroll(scrollProgress(el));
+    };
+    const inputs = ['keydown', 'click', 'touchstart'] as const;
+    for (const name of inputs) document.addEventListener(name, onInput, { passive: true });
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    // The camera updates the score many times a second while it is on. This
+    // keeps the score moving without a camera, and when the camera goes quiet.
+    const focusTimer = setInterval(() => applyFocusRef.current(), 5_000);
+
     return () => {
       tracker.stop();
       clearInterval(flushTimer);
+      clearInterval(focusTimer);
       window.removeEventListener('pagehide', onPageHide);
+      for (const name of inputs) document.removeEventListener(name, onInput);
+      document.removeEventListener('scroll', onScroll, { capture: true });
     };
   }, []);
 
@@ -323,6 +355,24 @@ export default function Dashboard() {
   useEffect(() => {
     recorderRef.current?.noteContentType(currentContentType);
   }, [currentContentType]);
+
+  // Reading pace counts only in the reading view, against the expected
+  // reading time of the open section.
+  useEffect(() => {
+    const model = focusModelRef.current!;
+    if (currentContentType !== 'text' || !currentSectionId || !contentLoaded) {
+      model.stopReading();
+      return;
+    }
+    model.startReading(expectedReadingMs(summaryTextRef.current));
+    // Measure once the text has drawn, so a long section the student never
+    // scrolls still counts as stalled at the top.
+    const timer = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>('[data-reading-scroll]');
+      if (el) model.noteScroll(scrollProgress(el));
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [currentContentType, currentSectionId, contentLoaded]);
 
   // Load a document's sections from DB
   const loadDocument = useCallback(async (docId: string) => {
@@ -636,10 +686,14 @@ export default function Dashboard() {
     }
   }, [currentSectionId, currentSectionTitle, currentContentType, sources, audience, loadSection, handleContentTypeRequest]);
 
-  // Focus tracking — detect sustained low focus
-  const handleFocusUpdate = useCallback((cameraScore: number) => {
-    const score = focusWithActivity(cameraScore, activityTrackerRef.current?.getState());
+  // Focus tracking. Every score goes through the focus model, which counts
+  // time on another tab or app as 0, and the checks below look for sustained
+  // low focus.
+  const applyFocus = useCallback(() => {
+    const readout = focusModelRef.current!.read();
+    const score = readout.score;
     setFocusScore(score);
+    setFocusReadout(readout);
     // While away the recorder counts the time as 0 itself, and no study tool
     // should be suggested to a student who cannot see it.
     if (awayRef.current) return;
@@ -656,12 +710,8 @@ export default function Dashboard() {
     // Use prediction to intervene BEFORE focus drops
     const prediction = predictFocus(focusHistoryRef.current);
 
-    // Check activity tracker — phone detection
-    const activity = activityTrackerRef.current?.getState();
-    const onPhone = activity?.isProbablyOnPhone && score > 30;
-
-    if (onPhone && !agentMessage) {
-      // High focus score but no interaction — probably on phone
+    // No key press, click, scroll or touch for a long while, often a phone check.
+    if (readout.state === 'idle' && !agentMessage) {
       setAgentMessage({
         message: "Looks like you might be away from the screen. Still studying?",
         buttons: [
@@ -696,6 +746,19 @@ export default function Dashboard() {
       focusLowSince.current = null;
     }
   }, [contentLoaded, documentId, currentSectionId, currentContentType, agentMessage]);
+  const applyFocusRef = useRef(applyFocus);
+  applyFocusRef.current = applyFocus;
+
+  const handleFocusUpdate = useCallback((cameraScore: number) => {
+    focusModelRef.current?.noteCamera(cameraScore);
+    applyFocus();
+  }, [applyFocus]);
+  const handleCameraChange = useCallback((active: boolean) => {
+    if (!active) focusModelRef.current?.noteCameraOff();
+  }, []);
+  const handleAnswer = useCallback((correct: boolean, ms: number) => {
+    focusModelRef.current?.noteAnswer(correct, ms);
+  }, []);
 
   // Source rename
   const handleSourceRenamed = useCallback((id: string, newName: string) => {
@@ -740,10 +803,12 @@ export default function Dashboard() {
   // Absence
   const handleAbsenceStart = useCallback(() => {
     setIsAbsent(true);
+    focusModelRef.current?.noteFaceMissing(true);
     recorderRef.current?.awayStart();
   }, []);
   const handleAbsenceEnd = useCallback(() => {
     setIsAbsent(false);
+    focusModelRef.current?.noteFaceMissing(false);
     // The camera seeing the student again does not end time on another tab or app.
     if (!awayRef.current) recorderRef.current?.awayEnd();
     if (documentId && currentSectionId) {
@@ -904,6 +969,7 @@ export default function Dashboard() {
           onUpload={() => setShowModal(true)}
           onContentTypeRequest={handleContentTypeRequest}
           onQuizComplete={handleQuizComplete}
+          onAnswer={handleAnswer}
           onSectionDone={handleSectionDone}
           onExplain={handleExplain}
         />
@@ -953,6 +1019,8 @@ export default function Dashboard() {
               </button>
               <StudioPanel
                 onFocusUpdate={handleFocusUpdate}
+                onCameraChange={handleCameraChange}
+                readout={focusReadout}
                 onAbsenceStart={handleAbsenceStart}
                 onAbsenceEnd={handleAbsenceEnd}
                 isContentLoaded={contentLoaded}

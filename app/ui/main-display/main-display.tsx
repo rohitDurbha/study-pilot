@@ -20,6 +20,8 @@ interface MainDisplayProps {
   onUpload?: () => void;
   onContentTypeRequest?: (type: string) => void;
   onQuizComplete?: (score: number, total: number) => void;
+  /** One quiz or game answer, with how long it took. Feeds the focus model. */
+  onAnswer?: (correct: boolean, ms: number) => void;
   onSectionDone?: () => void;
   onExplain?: (mode: ExplainMode, passage: string) => void;
 }
@@ -52,6 +54,7 @@ export default function MainDisplay({
   onUpload,
   onContentTypeRequest,
   onQuizComplete,
+  onAnswer,
   onSectionDone,
   onExplain,
 }: MainDisplayProps) {
@@ -76,9 +79,9 @@ export default function MainDisplay({
       case 'mindmap':
         return <MindmapContent data={contentData.data} />;
       case 'quiz':
-        return <QuizContent data={contentData.data} onQuizComplete={onQuizComplete} />;
+        return <QuizContent data={contentData.data} onQuizComplete={onQuizComplete} onAnswer={onAnswer} />;
       case 'mini-game':
-        return <MiniGameContent data={contentData.data} />;
+        return <MiniGameContent data={contentData.data} onAnswer={onAnswer} />;
     }
   };
 
@@ -123,7 +126,7 @@ export default function MainDisplay({
         </nav>
       )}
 
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto" data-reading-scroll>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={contentKey} className="flex min-h-full w-full justify-center px-4 pb-28 pt-6 sm:px-8" {...swap}>
             {isLoading ? <Waiting message={waitingMessage} /> : renderContent()}

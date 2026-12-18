@@ -2,6 +2,8 @@
 
 import { motion } from 'framer-motion';
 import type { FocusSignals } from '@/app/lib/focus-detection';
+import type { FocusReadout } from '@/app/lib/focus-detection/focus-model';
+import { focusStatus } from '@/app/lib/focus-detection/focus-status';
 import { softSpring } from '../motion';
 
 interface FocusDisplayProps {
@@ -10,6 +12,8 @@ interface FocusDisplayProps {
   isCalibrated: boolean;
   signals: FocusSignals | null;
   isAway?: boolean;
+  /** The combined score. Without it the score shows only once the camera is calibrated. */
+  readout?: FocusReadout | null;
 }
 
 function tone(level: number) {
@@ -22,14 +26,12 @@ function tone(level: number) {
 const R = 52;
 const C = 2 * Math.PI * R;
 
-export default function FocusDisplay({ focusScore: cameraScore, isCameraActive, isCalibrated, signals, isAway = false }: FocusDisplayProps) {
+export default function FocusDisplay({ focusScore: score, isCameraActive, isCalibrated, signals, isAway = false, readout = null }: FocusDisplayProps) {
   // Time on another tab or app counts as 0, with or without the camera.
-  const focusScore = isAway ? 0 : cameraScore;
-  const live = (isCameraActive && isCalibrated) || isAway;
+  const focusScore = isAway ? 0 : score;
+  const live = !!readout || (isCameraActive && isCalibrated) || isAway;
   const { color, label } = tone(focusScore);
-  const status = isAway
-    ? 'Away on another tab or app'
-    : !isCameraActive ? 'Turn on the camera to track focus' : !isCalibrated ? 'Getting to know your face' : label;
+  const status = focusStatus({ isAway, isCameraActive, isCalibrated, readout, label });
 
   return (
     <section className="rounded-[1.5rem] border border-line bg-surface p-5" aria-label="Focus">

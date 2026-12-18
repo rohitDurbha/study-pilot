@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { RotateCcw } from 'lucide-react';
 import type { MiniGameData } from '@/app/lib/api-types';
@@ -11,18 +11,21 @@ import MathText from '../../math-text';
 
 interface MiniGameContentProps {
   data: MiniGameData;
+  /** Each match once the game is submitted, with an equal share of the time taken. */
+  onAnswer?: (correct: boolean, ms: number) => void;
 }
 
 /**
  * Match each answer to its question. Answers can be dragged onto a slot, or
  * tapped and then a slot tapped, which works on phones and tablets too.
  */
-export default function MiniGameContent({ data }: MiniGameContentProps) {
+export default function MiniGameContent({ data, onAnswer }: MiniGameContentProps) {
   const [placed, setPlaced] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [hoverSlot, setHoverSlot] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const startedAt = useRef(Date.now());
   // Chips in the order of their places would give the answers away.
   const [chips, setChips] = useState(() => shuffled(data?.challenges ?? []));
 
@@ -57,7 +60,14 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
     });
   };
 
+  const submit = () => {
+    setSubmitted(true);
+    const share = (Date.now() - startedAt.current) / challenges.length;
+    for (const c of challenges) onAnswer?.(placed[c.solution] === c.task, share);
+  };
+
   const reset = () => {
+    startedAt.current = Date.now();
     setPlaced({});
     setPicked(null);
     setSubmitted(false);
@@ -176,7 +186,7 @@ export default function MiniGameContent({ data }: MiniGameContentProps) {
         {!submitted ? (
           <motion.button
             disabled={!allPlaced}
-            onClick={() => setSubmitted(true)}
+            onClick={submit}
             whileTap={allPlaced ? { scale: 0.96 } : undefined}
             className="rounded-full bg-ink px-8 py-3 text-paper transition-opacity disabled:opacity-35"
           >

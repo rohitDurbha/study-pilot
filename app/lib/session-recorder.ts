@@ -6,9 +6,11 @@
  * content switches made since the last batch. Time away from the screen (the
  * camera losing the student, a hidden tab, the "Still with us?" prompt) is
  * timed once even when several of those report it, and sent as a distraction.
- * Once the camera has given a reading, time away also counts as a focus of 0,
- * one reading for every `sampleMs` away, because the camera cannot see what
- * the student is doing on another tab or app.
+ * Once the focus model has given a reading, time away also counts as a focus
+ * of 0, one reading for every `sampleMs` away, because nothing on the page
+ * can see what the student is doing on another tab or app. The focus model
+ * scores from behaviour when the camera is off, so this now applies without
+ * a camera too.
  *
  * The network is passed in, so the logic runs in tests without a browser.
  */
@@ -154,8 +156,8 @@ export class SessionRecorder {
 
   /**
    * Time away lowers the average focus as well as counting as a distraction.
-   * Skipped without camera readings, where a run of zeros would be the only
-   * focus data and the report would read as no focus at all.
+   * Skipped before any reading, where a run of zeros would be the only focus
+   * data and the report would read as no focus at all.
    */
   private recordAwayAsZero(awayMs: number): void {
     if (this.lastScore === null) return;

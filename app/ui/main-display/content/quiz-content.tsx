@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, X, RotateCcw, ArrowRight } from 'lucide-react';
 import type { QuizData, QuizQuestion } from '@/app/lib/api-types';
@@ -13,6 +13,8 @@ export type { QuizQuestion };
 export interface QuizContentProps {
   data: QuizData;
   onQuizComplete?: (score: number, total: number) => void;
+  /** Each answer as it is chosen, with the time since the question appeared. */
+  onAnswer?: (correct: boolean, ms: number) => void;
 }
 
 function isValidQuiz(data: QuizData) {
@@ -39,13 +41,19 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function QuizContent({ data, onQuizComplete }: QuizContentProps) {
+export default function QuizContent({ data, onQuizComplete, onAnswer }: QuizContentProps) {
   // Hooks run before the validity check, because React needs the same hooks
   // in the same order on every render, including the one that shows an error.
   const questionCount = Array.isArray(data?.questions) ? data.questions.length : 0;
   const [current, setCurrent] = useState(0);
   const [selected, setSelected] = useState<number[]>(() => Array(questionCount).fill(-1));
   const [showResults, setShowResults] = useState(false);
+  // When the question on screen appeared, so the focus model can tell a
+  // considered answer from a guess.
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [current, showResults]);
 
   if (!isValidQuiz(data)) {
     return (
@@ -69,6 +77,7 @@ export default function QuizContent({ data, onQuizComplete }: QuizContentProps) 
     const next = [...selected];
     next[current] = idx;
     setSelected(next);
+    onAnswer?.(idx === question.correctOptionIndex, Date.now() - shownAt.current);
   };
 
   const advance = () => {

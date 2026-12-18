@@ -18,7 +18,7 @@ export interface FocusPrediction {
 /**
  * Linear regression on focus scores to compute slope.
  */
-function linearRegression(points: { x: number; y: number }[]): { slope: number; intercept: number; r2: number } {
+export function linearRegression(points: { x: number; y: number }[]): { slope: number; intercept: number; r2: number } {
   const n = points.length;
   if (n < 2) return { slope: 0, intercept: points[0]?.y ?? 0, r2: 0 };
 

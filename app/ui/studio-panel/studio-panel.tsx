@@ -5,10 +5,15 @@ import FocusDisplay from './focus-display';
 import FocusChart from './focus-chart';
 import { useFocusDetection } from '@/app/lib/focus-detection';
 import type { FocusEvent, FocusScore } from '@/app/lib/focus-detection';
+import type { FocusReadout } from '@/app/lib/focus-detection/focus-model';
 import { Camera, CameraOff } from 'lucide-react';
 
 export interface StudioPanelProps {
   onFocusUpdate?: (focusScore: number) => void;
+  /** The camera was turned on or off. */
+  onCameraChange?: (active: boolean) => void;
+  /** The combined score from the focus model, with or without the camera. */
+  readout?: FocusReadout | null;
   onAbsenceStart?: () => void;
   onAbsenceEnd?: (duration: number) => void;
   isContentLoaded?: boolean;
@@ -19,6 +24,8 @@ export interface StudioPanelProps {
 
 export default function StudioPanel({
   onFocusUpdate,
+  onCameraChange,
+  readout = null,
   onAbsenceStart,
   onAbsenceEnd,
   isAway = false,
@@ -58,6 +65,10 @@ export default function StudioPanel({
     startCalibration,
     focusHistory,
   } = useFocusDetection({}, handleFocusEvent);
+
+  useEffect(() => {
+    onCameraChange?.(isCameraActive);
+  }, [isCameraActive, onCameraChange]);
 
   // Auto-start camera after panel mounts
   useEffect(() => {
@@ -135,7 +146,7 @@ export default function StudioPanel({
           <p className="px-4 py-3 text-xs text-ink-soft">The camera only runs in your browser. No video leaves this device.</p>
         </section>
 
-        <FocusDisplay focusScore={focusScore} isCameraActive={isCameraActive} isCalibrated={isCalibrated} signals={signals} isAway={isAway} />
+        <FocusDisplay focusScore={readout?.score ?? focusScore} readout={readout} isCameraActive={isCameraActive} isCalibrated={isCalibrated} signals={signals} isAway={isAway} />
         <FocusChart focusHistory={focusHistory} />
       </div>
     </div>
