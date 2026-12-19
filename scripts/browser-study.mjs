@@ -300,6 +300,12 @@ async function main() {
       const score = (await panel.locator('span.text-3xl').innerText()).trim();
       if (!/^\d+$/.test(score) || Number(score) < 35) throw new Error(`the focus panel shows "${score}" without a camera`);
     });
+    await step('the focus panel learns how this student reads', async () => {
+      // Nothing is saved yet in this fresh browser, so the open session starts
+      // the two minute baseline.
+      const panel = page.getByRole('region', { name: 'Focus', exact: true });
+      await panel.getByText(/Getting to know how you read/).waitFor({ timeout: 10000 });
+    });
     await step('leaving the tab drops focus to 0 and sends one reminder', async () => {
       // The page offers reminders once a session starts, and turning them on
       // asks the (stubbed) browser, which grants them.
@@ -401,6 +407,18 @@ async function main() {
       }
       await page.getByRole('button', { name: 'Submit', exact: true }).click();
       await page.getByText(/You matched\s+4\s+of 4/).waitFor({ timeout: 10000 });
+    });
+    await step('a saved baseline sets the reading pace and can be relearned', async () => {
+      await page.evaluate(() => localStorage.setItem('sp-focus-baseline', JSON.stringify({
+        version: 1, readingWpm: 150, ear: null, gazeCenter: null, blinkRate: null, savedAt: Date.now(),
+      })));
+      await page.reload();
+      const panel = page.getByRole('region', { name: 'Focus', exact: true });
+      await panel.getByText('Tuned to your reading pace of about 150 words a minute.').waitFor({ timeout: 30000 });
+      await panel.getByRole('button', { name: 'Relearn' }).click();
+      await panel.getByText(/Getting to know how you read/).waitFor({ timeout: 10000 });
+      const left = await page.evaluate(() => localStorage.getItem('sp-focus-baseline'));
+      if (left) throw new Error(`Relearn left the baseline saved: ${left}`);
     });
   } catch (err) {
     steps.push({ name: 'loading the dashboard', ok: false, detail: err.message.split('\n')[0] });

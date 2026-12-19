@@ -13,7 +13,8 @@
  *             marks for `idleGraceMs` (reading a dense paragraph takes a
  *             while), then falling to `idleFloor` at `idleLimitMs`.
  * - pace      Scrolling progress through the reading view against the
- *             expected reading time (`READING_WPM` words a minute). Missing
+ *             expected reading time, at the student's own pace once their
+ *             baseline is learned and `READING_WPM` words a minute before. Missing
  *             until `paceWarmupMs` of reading, outside the reading view, or
  *             when the text fits without scrolling. Racing far ahead of the
  *             expected pace reads as skimming, and staying near the top
@@ -71,10 +72,18 @@ interface Answer {
 
 const clamp = (value: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, value));
 
-/** Expected reading time for a passage, at least 20 seconds. */
-export function expectedReadingMs(text: string): number {
-  const words = (text.match(/\S+/g) ?? []).length;
-  return Math.max(20_000, Math.round((words / READING_WPM) * 60_000));
+export function wordCount(text: string): number {
+  return (text.match(/\S+/g) ?? []).length;
+}
+
+/**
+ * Expected reading time for a passage, at least 20 seconds. `wpm` is the
+ * student's own pace from their baseline (see focus-baseline.ts), so a slow
+ * careful reader is not marked as stalled and a fast one as skimming.
+ */
+export function expectedReadingMs(text: string, wpm: number = READING_WPM): number {
+  const pace = Number.isFinite(wpm) && wpm > 0 ? wpm : READING_WPM;
+  return Math.max(20_000, Math.round((wordCount(text) / pace) * 60_000));
 }
 
 /** Score for the time since the last input. */

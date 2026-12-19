@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, ChevronsRight } from 'lucide-react';
 import { spring, softSpring } from '@/app/ui/motion';
@@ -15,7 +15,19 @@ import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import SessionReport from '@/app/ui/session/session-report';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
-import { FocusModel, expectedReadingMs, type FocusReadout } from '@/app/lib/focus-detection/focus-model';
+import { FocusModel, expectedReadingMs, wordCount, type FocusReadout } from '@/app/lib/focus-detection/focus-model';
+import {
+  BaselineCollector,
+  cameraCalibration,
+  forgetBaseline,
+  hasAnyPart,
+  mergeBaseline,
+  needsCalibration,
+  readBaseline,
+  writeBaseline,
+  type FocusBaseline,
+} from '@/app/lib/focus-detection/focus-baseline';
+import type { FocusSignals } from '@/app/lib/focus-detection';
 import { BackendError } from '@/app/services/backend-error';
 import { sendFile, UploadError } from '@/app/services/send-file';
 import { BACKEND_API_URL } from '@/app/lib/constants';
@@ -229,6 +241,17 @@ export default function Dashboard() {
   const focusModelRef = useRef<FocusModel | null>(null);
   if (!focusModelRef.current) focusModelRef.current = new FocusModel();
   const [focusReadout, setFocusReadout] = useState<FocusReadout | null>(null);
+
+  // What is normal for this student (reading pace, eye openness, gaze and
+  // blink rate), learned over the first two minutes of study and kept in this
+  // browser, so the score is fair to people who read faster or slower.
+  const [baseline, setBaseline] = useState<FocusBaseline | null>(null);
+  const baselineRef = useRef<FocusBaseline | null>(null);
+  baselineRef.current = baseline;
+  const collectorRef = useRef<BaselineCollector | null>(null);
+  const [calibrationProgress, setCalibrationProgress] = useState<number | null>(null);
+  const cameraOnRef = useRef(false);
+  useEffect(() => setBaseline(readBaseline(browserStore())), []);
   const [knowledgeGraph, setKnowledgeGraph] = useState<KnowledgeGraph | null>(null);
 
   // Time on another tab or app counts as lost focus. The camera cannot see the
@@ -308,14 +331,21 @@ export default function Dashboard() {
     const onScroll = (event: Event) => {
       model.noteInput();
       const el = event.target;
-      if (el instanceof HTMLElement && el.dataset.readingScroll !== undefined) model.noteScroll(scrollProgress(el));
+      if (el instanceof HTMLElement && el.dataset.readingScroll !== undefined) {
+        const progress = scrollProgress(el);
+        model.noteScroll(progress);
+        collectorRef.current?.noteScroll(progress);
+      }
     };
     const inputs = ['keydown', 'click', 'touchstart'] as const;
     for (const name of inputs) document.addEventListener(name, onInput, { passive: true });
     document.addEventListener('scroll', onScroll, { passive: true, capture: true });
     // The camera updates the score many times a second while it is on. This
     // keeps the score moving without a camera, and when the camera goes quiet.
-    const focusTimer = setInterval(() => applyFocusRef.current(), 5_000);
+    const focusTimer = setInterval(() => {
+      applyFocusRef.current();
+      calibrationTickRef.current();
+    }, 5_000);
 
     return () => {
       tracker.stop();
@@ -362,17 +392,82 @@ export default function Dashboard() {
     const model = focusModelRef.current!;
     if (currentContentType !== 'text' || !currentSectionId || !contentLoaded) {
       model.stopReading();
+      collectorRef.current?.stopReading();
       return;
     }
-    model.startReading(expectedReadingMs(summaryTextRef.current));
+    model.startReading(expectedReadingMs(summaryTextRef.current, baseline?.readingWpm ?? undefined));
+    collectorRef.current?.startReading(wordCount(summaryTextRef.current));
     // Measure once the text has drawn, so a long section the student never
     // scrolls still counts as stalled at the top.
     const timer = setTimeout(() => {
       const el = document.querySelector<HTMLElement>('[data-reading-scroll]');
-      if (el) model.noteScroll(scrollProgress(el));
+      if (!el) return;
+      const progress = scrollProgress(el);
+      model.noteScroll(progress);
+      collectorRef.current?.noteScroll(progress);
     }, 800);
     return () => clearTimeout(timer);
-  }, [currentContentType, currentSectionId, contentLoaded]);
+  }, [currentContentType, currentSectionId, contentLoaded, baseline?.readingWpm]);
+
+  // Learn the baseline during the first two minutes of an open session, and
+  // again in a later session for any part still missing (the camera parts
+  // when the camera was off the first time). Time on another tab or app and
+  // breaks do not count.
+  // One calibration per visit, so a part that could not be learned (no blink
+  // rate after a short camera spell) waits for the next visit instead of
+  // starting over straight away.
+  const calibratedThisVisitRef = useRef(false);
+  const isOnBreakRef = useRef(false);
+  isOnBreakRef.current = isOnBreak;
+  const startCalibration = useCallback(() => {
+    if (collectorRef.current || calibratedThisVisitRef.current) return;
+    const collector = new BaselineCollector();
+    collector.tick();
+    collector.noteAway(awayRef.current || isOnBreakRef.current);
+    // Pick up a passage that is already open in the reading view.
+    const el = document.querySelector<HTMLElement>('[data-reading-scroll]');
+    if (el && summaryTextRef.current) {
+      collector.startReading(wordCount(summaryTextRef.current));
+      collector.noteScroll(scrollProgress(el));
+    }
+    collectorRef.current = collector;
+    setCalibrationProgress(0);
+  }, []);
+  const finishCalibration = useCallback(() => {
+    const collector = collectorRef.current;
+    if (!collector) return;
+    collectorRef.current = null;
+    calibratedThisVisitRef.current = true;
+    setCalibrationProgress(null);
+    const fresh = collector.finish();
+    if (!hasAnyPart(fresh)) return;
+    const merged = mergeBaseline(baselineRef.current, fresh);
+    writeBaseline(browserStore(), merged);
+    setBaseline(merged);
+  }, []);
+  const calibrationTickRef = useRef<() => void>(() => {});
+  calibrationTickRef.current = () => {
+    const collector = collectorRef.current;
+    if (!collector) return;
+    if (collector.tick()) finishCalibration();
+    else setCalibrationProgress(collector.progress);
+  };
+  useEffect(() => {
+    if (!sessionId || !contentLoaded) return;
+    if (needsCalibration(baselineRef.current, cameraOnRef.current)) startCalibration();
+  }, [sessionId, contentLoaded, baseline, startCalibration]);
+  useEffect(() => {
+    collectorRef.current?.noteAway(isAwayFromPage || isOnBreak);
+  }, [isAwayFromPage, isOnBreak]);
+  const relearnBaseline = useCallback(() => {
+    forgetBaseline(browserStore());
+    collectorRef.current = null;
+    calibratedThisVisitRef.current = false;
+    setCalibrationProgress(null);
+    // The effect above starts learning again while a session is open.
+    setBaseline(null);
+  }, []);
+  const savedCameraCalibration = useMemo(() => cameraCalibration(baseline), [baseline]);
 
   // Load a document's sections from DB
   const loadDocument = useCallback(async (docId: string) => {
@@ -749,13 +844,21 @@ export default function Dashboard() {
   const applyFocusRef = useRef(applyFocus);
   applyFocusRef.current = applyFocus;
 
-  const handleFocusUpdate = useCallback((cameraScore: number) => {
+  const handleFocusUpdate = useCallback((cameraScore: number, signals?: FocusSignals) => {
     focusModelRef.current?.noteCamera(cameraScore);
+    if (signals) collectorRef.current?.noteCamera(signals);
     applyFocus();
   }, [applyFocus]);
   const handleCameraChange = useCallback((active: boolean) => {
-    if (!active) focusModelRef.current?.noteCameraOff();
-  }, []);
+    cameraOnRef.current = active;
+    if (!active) {
+      focusModelRef.current?.noteCameraOff();
+      collectorRef.current?.noteCameraOff();
+    } else if (sessionId && contentLoaded && needsCalibration(baselineRef.current, true)) {
+      // The camera came on after the reading pace was learned, so learn the camera parts now.
+      startCalibration();
+    }
+  }, [sessionId, contentLoaded, startCalibration]);
   const handleAnswer = useCallback((correct: boolean, ms: number) => {
     focusModelRef.current?.noteAnswer(correct, ms);
   }, []);
@@ -1021,6 +1124,9 @@ export default function Dashboard() {
                 onFocusUpdate={handleFocusUpdate}
                 onCameraChange={handleCameraChange}
                 readout={focusReadout}
+                savedCalibration={savedCameraCalibration}
+                calibration={{ progress: calibrationProgress, readingWpm: baseline?.readingWpm ?? null }}
+                onRelearn={relearnBaseline}
                 onAbsenceStart={handleAbsenceStart}
                 onAbsenceEnd={handleAbsenceEnd}
                 isContentLoaded={contentLoaded}

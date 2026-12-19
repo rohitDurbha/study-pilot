@@ -4,6 +4,7 @@ export interface FocusSignals {
   blinkRate: number; // Blinks per minute
   facePresent: boolean; // Is a face detected?
   headPoseDeviation: number; // How far head is turned from facing camera (0-1)
+  gaze?: { x: number; y: number } | null; // Iris position inside the eyes, 0.5 is the middle
 }
 
 export interface FocusScore {

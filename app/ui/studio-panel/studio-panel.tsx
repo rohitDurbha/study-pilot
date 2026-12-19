@@ -4,12 +4,18 @@ import React, { useRef, useEffect } from 'react';
 import FocusDisplay from './focus-display';
 import FocusChart from './focus-chart';
 import { useFocusDetection } from '@/app/lib/focus-detection';
-import type { FocusEvent, FocusScore } from '@/app/lib/focus-detection';
+import type { CalibrationData, FocusEvent, FocusScore, FocusSignals } from '@/app/lib/focus-detection';
 import type { FocusReadout } from '@/app/lib/focus-detection/focus-model';
 import { Camera, CameraOff } from 'lucide-react';
 
 export interface StudioPanelProps {
-  onFocusUpdate?: (focusScore: number) => void;
+  onFocusUpdate?: (focusScore: number, signals: FocusSignals) => void;
+  /** The camera parts of the student's baseline, used in place of the five second calibration. */
+  savedCalibration?: CalibrationData | null;
+  /** Baseline learning: progress 0 to 1 while learning (null otherwise) and the learned reading pace. */
+  calibration?: { progress: number | null; readingWpm: number | null };
+  /** Forget the baseline and learn it again. */
+  onRelearn?: () => void;
   /** The camera was turned on or off. */
   onCameraChange?: (active: boolean) => void;
   /** The combined score from the focus model, with or without the camera. */
@@ -26,6 +32,9 @@ export default function StudioPanel({
   onFocusUpdate,
   onCameraChange,
   readout = null,
+  savedCalibration = null,
+  calibration,
+  onRelearn,
   onAbsenceStart,
   onAbsenceEnd,
   isAway = false,
@@ -38,7 +47,7 @@ export default function StudioPanel({
       switch (event.type) {
         case 'focus_update': {
           const score = event.data as FocusScore;
-          onFocusUpdate?.(score.smoothed);
+          onFocusUpdate?.(score.smoothed, score.signals);
           break;
         }
         case 'absence_start':
@@ -63,8 +72,15 @@ export default function StudioPanel({
     startCamera,
     stopCamera,
     startCalibration,
+    applyCalibration,
     focusHistory,
   } = useFocusDetection({}, handleFocusEvent);
+
+  // A baseline from earlier minutes or visits replaces the quick calibration,
+  // so the camera starts tracking straight away and against this student.
+  useEffect(() => {
+    if (savedCalibration) applyCalibration(savedCalibration);
+  }, [savedCalibration, applyCalibration]);
 
   useEffect(() => {
     onCameraChange?.(isCameraActive);
@@ -146,7 +162,16 @@ export default function StudioPanel({
           <p className="px-4 py-3 text-xs text-ink-soft">The camera only runs in your browser. No video leaves this device.</p>
         </section>
 
-        <FocusDisplay focusScore={readout?.score ?? focusScore} readout={readout} isCameraActive={isCameraActive} isCalibrated={isCalibrated} signals={signals} isAway={isAway} />
+        <FocusDisplay
+          focusScore={readout?.score ?? focusScore}
+          readout={readout}
+          isCameraActive={isCameraActive}
+          isCalibrated={isCalibrated}
+          signals={signals}
+          isAway={isAway}
+          calibration={calibration}
+          onRelearn={onRelearn}
+        />
         <FocusChart focusHistory={focusHistory} />
       </div>
     </div>

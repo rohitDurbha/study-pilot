@@ -88,23 +88,15 @@ export function computeAverageEar(landmarks: Landmark[]): number {
 }
 
 /**
- * Compute gaze deviation from center.
- * Uses iris center position relative to eye corners.
- * Returns 0 (looking at screen) to 1 (looking far away).
+ * Where the irises sit inside the eyes, averaged over both eyes.
+ * x runs from the inner corner (0) to the outer corner (1), y from the top
+ * lid (0) to the bottom lid (1). Null without iris landmarks.
  */
-export function computeGazeDeviation(
-  landmarks: Landmark[],
-  calibration: CalibrationData | null
-): number {
-  if (landmarks.length < 478) {
-    // No iris landmarks available (need refinement enabled)
-    return 0;
-  }
+export function computeGazePosition(landmarks: Landmark[]): { x: number; y: number } | null {
+  if (landmarks.length < 478) return null;
 
   const rightIris = landmarks[RIGHT_IRIS_CENTER];
   const leftIris = landmarks[LEFT_IRIS_CENTER];
-
-  // Compute iris position relative to eye corners (0-1, 0.5 = center)
   const rightEyeLeft = landmarks[RIGHT_EYE_LEFT];
   const rightEyeRight = landmarks[RIGHT_EYE_RIGHT];
   const leftEyeLeft = landmarks[LEFT_EYE_LEFT];
@@ -112,32 +104,34 @@ export function computeGazeDeviation(
 
   const rightHorizontalSpan = distance(rightEyeLeft, rightEyeRight);
   const leftHorizontalSpan = distance(leftEyeLeft, leftEyeRight);
+  if (rightHorizontalSpan === 0 || leftHorizontalSpan === 0) return null;
 
-  if (rightHorizontalSpan === 0 || leftHorizontalSpan === 0) return 0;
+  const x = (distance(rightEyeLeft, rightIris) / rightHorizontalSpan + distance(leftEyeLeft, leftIris) / leftHorizontalSpan) / 2;
 
-  // Horizontal ratio: how far iris is from the inner corner
-  const rightIrisRatioX = distance(rightEyeLeft, rightIris) / rightHorizontalSpan;
-  const leftIrisRatioX = distance(leftEyeLeft, leftIris) / leftHorizontalSpan;
-
-  const avgIrisX = (rightIrisRatioX + leftIrisRatioX) / 2;
-
-  // Vertical component using eye top/bottom
   const rightVerticalSpan = distance(landmarks[RIGHT_EYE_TOP], landmarks[RIGHT_EYE_BOTTOM]);
   const leftVerticalSpan = distance(landmarks[LEFT_EYE_TOP], landmarks[LEFT_EYE_BOTTOM]);
-
-  let avgIrisY = 0.5;
+  let y = 0.5;
   if (rightVerticalSpan > 0 && leftVerticalSpan > 0) {
-    const rightIrisRatioY = distance(landmarks[RIGHT_EYE_TOP], rightIris) / rightVerticalSpan;
-    const leftIrisRatioY = distance(landmarks[LEFT_EYE_TOP], leftIris) / leftVerticalSpan;
-    avgIrisY = (rightIrisRatioY + leftIrisRatioY) / 2;
+    y = (distance(landmarks[RIGHT_EYE_TOP], rightIris) / rightVerticalSpan + distance(landmarks[LEFT_EYE_TOP], leftIris) / leftVerticalSpan) / 2;
   }
+  return { x, y };
+}
 
-  // Center is approximately (0.5, 0.5)
+/**
+ * Compute gaze deviation from center.
+ * Uses iris center position relative to eye corners, against the student's
+ * own resting position when calibrated.
+ * Returns 0 (looking at screen) to 1 (looking far away).
+ */
+export function computeGazeDeviation(
+  landmarks: Landmark[],
+  calibration: CalibrationData | null
+): number {
+  const gaze = computeGazePosition(landmarks);
+  if (!gaze) return 0;
   const centerX = calibration?.baselineGazeCenter.x ?? 0.5;
   const centerY = calibration?.baselineGazeCenter.y ?? 0.5;
-
-  // Distance from center, normalized to 0-1
-  const deviation = Math.hypot(avgIrisX - centerX, avgIrisY - centerY) * 2;
+  const deviation = Math.hypot(gaze.x - centerX, gaze.y - centerY) * 2;
   return Math.min(deviation, 1.0);
 }
 
@@ -319,6 +313,7 @@ export function extractSignals(
   timestamp: number
 ): FocusSignals {
   const ear = computeAverageEar(landmarks);
+  const gaze = computeGazePosition(landmarks);
   const gazeDeviation = computeGazeDeviation(landmarks, calibration);
   const headPoseDeviation = computeHeadPoseDeviation(landmarks);
 
@@ -330,5 +325,6 @@ export function extractSignals(
     blinkRate: blinkDetector.getBlinkRate(),
     facePresent: true,
     headPoseDeviation,
+    gaze,
   };
 }

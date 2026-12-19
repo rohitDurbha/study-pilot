@@ -24,6 +24,8 @@ export interface UseFocusDetectionReturn {
   startCamera: (videoElement: HTMLVideoElement) => Promise<void>;
   stopCamera: () => void;
   startCalibration: () => void;
+  /** Use a baseline learned earlier in place of the five second calibration. */
+  applyCalibration: (data: CalibrationData) => void;
   pauseDetection: () => void;
   resumeDetection: () => void;
 
@@ -144,6 +146,10 @@ export function useFocusDetection(
     setIsCalibrating(true);
   }, []);
 
+  const applyCalibration = useCallback((data: CalibrationData) => {
+    engineRef.current?.applyCalibration(data);
+  }, []);
+
   const pauseDetection = useCallback(() => {
     engineRef.current?.pause();
   }, []);
@@ -164,6 +170,7 @@ export function useFocusDetection(
     startCamera,
     stopCamera,
     startCalibration,
+    applyCalibration,
     pauseDetection,
     resumeDetection,
     focusHistory,

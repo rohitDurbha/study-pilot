@@ -21,7 +21,7 @@ import {
   EmaSmoother,
   BlinkDetector,
   computeAverageEar,
-  computeGazeDeviation,
+  computeGazePosition,
 } from './signal-processor';
 
 /** Keep in step with the exact @mediapipe/tasks-vision version in package.json. */
@@ -60,6 +60,8 @@ export class FocusEngine {
   private isCalibrating = false;
   private calibrationStartTime = 0;
   private calibrationDurationMs = 5000;
+  /** Whether the calibration came from a baseline learned in earlier sessions. */
+  private savedBaseline = false;
 
   // Latest score for external access
   private latestScore: FocusScore | null = null;
@@ -195,6 +197,11 @@ export class FocusEngine {
    * Start calibration phase
    */
   startCalibration(): void {
+    // A baseline from earlier sessions is used as it is, without a pause.
+    if (this.calibration?.isCalibrated && this.savedBaseline) {
+      this.emit({ type: 'calibration_complete', data: this.calibration, timestamp: Date.now() });
+      return;
+    }
     this.isCalibrating = true;
     this.calibrationStartTime = Date.now();
     this.calibrationSamples = [];
@@ -374,39 +381,13 @@ export class FocusEngine {
   ): void {
     const lm = landmarks as { x: number; y: number; z?: number }[];
     const ear = computeAverageEar(lm);
-    const gazeDeviation = computeGazeDeviation(lm, null);
-
-    // Approximate gaze center position from iris landmarks
-    let gazeX = 0.5;
-    const gazeY = 0.5;
-    if (landmarks.length >= 478) {
-      // Use iris centers relative to eye boundaries
-      const rightIris = landmarks[468];
-      const leftIris = landmarks[473];
-      const rightEyeLeft = landmarks[33];
-      const rightEyeRight = landmarks[133];
-      const leftEyeLeft = landmarks[362];
-      const leftEyeRight = landmarks[263];
-
-      const rightSpan = Math.hypot(
-        rightEyeRight.x - rightEyeLeft.x,
-        rightEyeRight.y - rightEyeLeft.y
-      );
-      const leftSpan = Math.hypot(
-        leftEyeRight.x - leftEyeLeft.x,
-        leftEyeRight.y - leftEyeLeft.y
-      );
-
-      if (rightSpan > 0 && leftSpan > 0) {
-        const rightRatio =
-          Math.hypot(rightIris.x - rightEyeLeft.x, rightIris.y - rightEyeLeft.y) /
-          rightSpan;
-        const leftRatio =
-          Math.hypot(leftIris.x - leftEyeLeft.x, leftIris.y - leftEyeLeft.y) /
-          leftSpan;
-        gazeX = (rightRatio + leftRatio) / 2;
-      }
-    }
+    // The lids hide part of the iris, so its resting height is rarely the
+    // middle of the eye. Using the measured height (where this used to assume
+    // 0.5) keeps a student who looks straight at the screen from reading as
+    // looking away.
+    const gaze = computeGazePosition(lm);
+    const gazeX = gaze?.x ?? 0.5;
+    const gazeY = gaze?.y ?? 0.5;
 
     this.calibrationSamples.push({ ear, gazeX, gazeY });
 
@@ -437,7 +418,9 @@ export class FocusEngine {
     this.calibration = {
       baselineEar: avgEar,
       baselineGazeCenter: { x: avgGazeX, y: avgGazeY },
-      baselineBlinkRate: 17, // Will be refined over session
+      // Five seconds is too short to count blinks; the two minute baseline
+      // supplies the student's own rate later.
+      baselineBlinkRate: this.calibration?.baselineBlinkRate ?? 17,
       isCalibrated: true,
     };
 
@@ -446,6 +429,19 @@ export class FocusEngine {
       data: this.calibration,
       timestamp,
     });
+  }
+
+  /**
+   * Use a baseline learned over earlier minutes or sessions, in place of the
+   * five second calibration. Emits calibration_complete so the camera shows
+   * that it is tracking.
+   */
+  applyCalibration(data: CalibrationData): void {
+    this.calibration = { ...data, isCalibrated: true };
+    this.savedBaseline = true;
+    this.isCalibrating = false;
+    this.calibrationSamples = [];
+    this.emit({ type: 'calibration_complete', data: this.calibration, timestamp: Date.now() });
   }
 
   /**
