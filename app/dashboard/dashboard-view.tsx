@@ -832,7 +832,14 @@ export default function Dashboard() {
     // The backend words the switch for this section. If it cannot be reached,
     // the same switch is offered with plain wording.
     const fallback = focusPrompt(decision);
-    agentFocusDrop(documentId, currentSectionId, currentContentType, decision.contentType)
+    const section = sectionsDataRef.current.find((sec) => sec.id === currentSectionId);
+    agentFocusDrop(documentId, currentSectionId, currentContentType, {
+      options: decision.options,
+      sectionKind: section?.kind,
+      trend: decision.trend,
+      trendPerMinute: decision.trendPerMinute,
+      studyMin: decision.studiedMin,
+    })
       .then(action => setAgentMessage({ message: action.message || fallback.message, buttons: action.buttons?.length ? action.buttons : fallback.buttons }))
       .catch(() => setAgentMessage(fallback));
   }, [contentLoaded, documentId, currentSectionId, currentContentType, agentMessage]);

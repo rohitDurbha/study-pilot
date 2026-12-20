@@ -17,7 +17,8 @@ def fake_backend(health, cors_origin="https://site.vercel.app", prefix=""):
                 return 400, {}, {"error": "too long", "reason": "too_long", "limit": 2000}
             return 200, {}, {"response": "Hi", "sources": []}
         if url.endswith(prefix + "/api/agent/decide/focus-drop") and method == "POST":
-            target = (body or {}).get("suggested_type") or "flipcard"
+            options = (body or {}).get("options") or [{}]
+            target = options[0].get("type") or "flipcard"
             return 200, {}, {"buttons": [{"action": "switch_content", "content_type": target}]}
         if url.endswith(prefix + "/api/documents"):
             return 200, {}, []

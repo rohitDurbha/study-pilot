@@ -337,7 +337,10 @@ def test_agent_recap_and_decisions_pass_through(client, monkeypatch):
     ).get_json() == {"action": "review"}
     assert client.post("/api/agent/decide/distraction-return", json={}).get_json() == {"action": "recap"}
 
-    assert calls == [("d", "", "text", None), ("d", "", 2, 5, [])]
+    assert calls == [
+        ("d", "", "text", None, {"options": None, "section_kind": None, "trend": None, "trend_per_min": None, "study_min": None}),
+        ("d", "", 2, 5, []),
+    ]
 
 
 # Media

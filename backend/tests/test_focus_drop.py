@@ -1,4 +1,4 @@
-"""The focus drop card offers the switch the dashboard's focus machine picked."""
+"""The focus drop card offers what focus_choice picks, or a break after a long decline."""
 import pytest
 
 import agent_engine
@@ -12,38 +12,17 @@ def client():
         yield test_client
 
 
-def _target(action):
-    data = action.to_dict()
-    return data["data"]["suggested_type"], data["buttons"][0]
-
-
 @pytest.mark.parametrize("suggested", ["flipcard", "quiz", "mindmap", "mini-game", "text"])
-def test_a_learned_suggestion_is_offered(suggested):
+def test_each_tool_has_its_own_card(suggested):
     current = "quiz" if suggested == "text" else "text"
-    target, button = _target(agent_engine.decide_focus_drop("d", "s1", current, suggested))
-    assert target == suggested
-    assert button == {
+    data = agent_engine.decide_focus_drop("d", "s1", current, suggested).to_dict()
+    assert data["type"] == "focus_drop"
+    assert data["data"]["suggested_type"] == suggested
+    assert data["buttons"][0] == {
         "label": agent_engine.FOCUS_DROP_SWITCHES[suggested][1],
         "action": "switch_content",
         "content_type": suggested,
     }
-
-
-@pytest.mark.parametrize(
-    "current, suggested, expected",
-    [
-        ("text", None, "flipcard"),
-        ("flipcard", None, "quiz"),
-        ("quiz", None, "mindmap"),
-        ("text", "text", "flipcard"),        # the tool already open
-        ("flipcard", "<script>", "quiz"),    # not a study tool
-        ("mindmap", 42, "flipcard"),         # wrong type, and never the tool already open
-        ("mini-game", ["quiz"], "mindmap"),  # a list is not a study tool either
-    ],
-)
-def test_without_a_usable_suggestion_the_fixed_chain_is_used(current, suggested, expected):
-    target, _ = _target(agent_engine.decide_focus_drop("d", "s1", current, suggested))
-    assert target == expected
 
 
 def test_the_keep_button_matches_what_is_open():
@@ -53,10 +32,38 @@ def test_the_keep_button_matches_what_is_open():
     assert quiz == {"label": "Keep going", "action": "dismiss"}
 
 
-def test_the_route_passes_the_suggestion_through(client):
+def test_a_long_decline_offers_a_break():
+    data = agent_engine.decide_focus_drop(
+        "d", "s1", "text", None, {"trend": "declining", "trend_per_min": -7, "study_min": 21}
+    ).to_dict()
+    assert data["type"] == "break_suggest"
+    assert "21 minutes" in data["message"]
+    assert data["buttons"][0] == {"label": "Take a break", "action": "take_break"}
+
+
+def test_the_route_passes_every_signal_through(client):
+    resp = client.post(
+        "/api/agent/decide/focus-drop",
+        json={
+            "document_id": "d",
+            "section_id": "s1",
+            "content_type": "text",
+            "section_kind": "math",
+            "options": [{"type": "mini-game", "gain": 20, "tries": 4}, {"type": "quiz", "gain": -6, "tries": 3}],
+            "trend": "steady",
+            "trend_per_min": 0,
+            "study_min": 8,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["data"]["suggested_type"] == "mini-game"
+    assert body["data"]["scores"]["quiz"] < body["data"]["scores"]["mini-game"]
+
+
+def test_the_route_still_honours_a_bare_suggestion(client):
     resp = client.post(
         "/api/agent/decide/focus-drop",
         json={"document_id": "d", "section_id": "s1", "content_type": "text", "suggested_type": "mini-game"},
     )
-    assert resp.status_code == 200
     assert resp.get_json()["data"]["suggested_type"] == "mini-game"

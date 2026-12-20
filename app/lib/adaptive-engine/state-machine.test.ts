@@ -252,6 +252,35 @@ describe('AdaptiveStateMachine', () => {
     expect(parsed).toEqual({ RECALL: { tries: 20, totalDelta: 200 }, VISUAL: { tries: 1, totalDelta: 100 } });
   });
 
+  it('sends the learned gain of every switch, the trend and the study time with a switch', () => {
+    const h = new Harness();
+    trySwitch(h, 85); // mind maps help this student
+    h.open('text');
+    h.feed({ score: 80 }, 3 * MINUTE);
+    // A slow slide of about 15 points a minute over three minutes.
+    let d: FocusDecision | null = null;
+    for (let t = 0; t < 4 * MINUTE && !d; t += STEP) {
+      h.now += STEP;
+      d = h.machine.update({ score: Math.max(0, 80 - (t / MINUTE) * 15) }, h.now);
+    }
+    expect(d).toMatchObject({ kind: 'switch', trend: 'declining', contentType: 'mindmap' });
+    if (d?.kind !== 'switch') return;
+    expect(d.trendPerMinute).toBeLessThan(-10);
+    expect(d.studiedMin).toBeGreaterThanOrEqual(5);
+    expect(d.options[0]).toEqual({ type: 'mindmap', gain: expect.any(Number), tries: 1 });
+    expect(d.options[0].gain).toBeGreaterThan(5);
+    expect(d.options.map((o) => o.type)).toEqual(d.ranked);
+    expect(d.options.slice(1).every((o) => o.gain === 5 && o.tries === 0)).toBe(true);
+  });
+
+  it('reads a short dip as a steady trend', () => {
+    const h = new Harness();
+    h.feed({ score: 75 }, 3 * MINUTE);
+    const d = h.untilSuggestion({ score: 20 }, MINUTE);
+    expect(d).toMatchObject({ kind: 'switch', reason: 'focus_low' });
+    if (d?.kind === 'switch') expect(d.trend).not.toBe('declining');
+  });
+
   it('pulls a switch with few tries towards the prior', () => {
     expect(expectedGain(undefined)).toBe(5);
     expect(expectedGain({ tries: 1, totalDelta: -10 })).toBe(0);

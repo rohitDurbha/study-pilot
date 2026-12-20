@@ -30,19 +30,36 @@ export async function agentWelcome(documentId: string) {
   return res.json();
 }
 
-export async function agentFocusDrop(documentId: string, sectionId: string, contentType: string, suggestedType?: string) {
+/** What the dashboard knows when focus drops, for the backend to choose what to offer. */
+export interface FocusDropSignals {
+  options?: { type: string; gain: number; tries: number }[];
+  sectionKind?: string;
+  trend?: string;
+  trendPerMinute?: number;
+  studyMin?: number;
+}
+
+export async function agentFocusDrop(documentId: string, sectionId: string, contentType: string, signals: FocusDropSignals = {}) {
   const res = await fetch(`${BACKEND_API_URL}/api/agent/decide/focus-drop`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      document_id: documentId,
-      section_id: sectionId,
-      content_type: contentType,
-      ...(suggestedType ? { suggested_type: suggestedType } : {}),
-    }),
+    body: JSON.stringify(focusDropBody(documentId, sectionId, contentType, signals)),
   });
   if (!res.ok) throw new Error('Agent focus drop failed');
   return res.json();
+}
+
+export function focusDropBody(documentId: string, sectionId: string, contentType: string, signals: FocusDropSignals) {
+  return {
+    document_id: documentId,
+    section_id: sectionId,
+    content_type: contentType,
+    options: signals.options,
+    section_kind: signals.sectionKind,
+    trend: signals.trend,
+    trend_per_min: signals.trendPerMinute,
+    study_min: signals.studyMin,
+  };
 }
 
 export async function agentSectionComplete(documentId: string, sectionId: string) {

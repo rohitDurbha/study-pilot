@@ -30,6 +30,7 @@ MODULES = [
     "study_kinds",
     "study_prompts",
     "database",
+    "focus_choice",
     "agent_engine",
     "document_processor",
     "knowledge_graph",

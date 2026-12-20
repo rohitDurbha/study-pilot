@@ -7,6 +7,8 @@ from database import SessionLocal, DocumentSection, SectionProgress, Document
 from datetime import datetime
 from typing import Optional
 
+import focus_choice
+
 
 class AgentAction:
     """Represents a decision the agent makes."""
@@ -196,31 +198,50 @@ FOCUS_DROP_SWITCHES = {
     "text": ("Want to go back to reading this section for a bit?", "Back to reading"),
 }
 
-# The fixed chain used when the dashboard does not say which switch to offer.
-FOCUS_DROP_CHAIN = {"text": "flipcard", "flipcard": "quiz"}
-
 
 def decide_focus_drop(
-    document_id: str, section_id: str, current_content_type: str, suggested_type: str | None = None
+    document_id: str,
+    section_id: str,
+    current_content_type: str,
+    suggested_type: str | None = None,
+    signals: dict | None = None,
 ) -> AgentAction:
-    """Decide what to do when focus drops.
+    """Decide what to offer when focus drops.
 
-    The dashboard's focus machine learns which switch brings each student's
-    focus back and sends it as suggested_type. An unknown suggestion, or one
-    for the tool that is already open, falls back to the fixed chain.
+    signals carries what the dashboard knows: options (the learned gain per
+    tool), section_kind, trend, trend_per_min and study_min. focus_choice
+    weighs them, and a long steady decline gets a break instead of a switch.
     """
-    if isinstance(suggested_type, str) and suggested_type in FOCUS_DROP_SWITCHES and suggested_type != current_content_type:
-        target = suggested_type
-    else:
-        target = FOCUS_DROP_CHAIN.get(current_content_type, "mindmap")
-        if target == current_content_type:
-            target = "flipcard"
+    signals = signals if isinstance(signals, dict) else {}
+    choice = focus_choice.choose(
+        current_content_type,
+        options=signals.get("options"),
+        kind=signals.get("section_kind"),
+        trend=signals.get("trend"),
+        per_minute=signals.get("trend_per_min"),
+        study_min=signals.get("study_min"),
+        suggested=suggested_type,
+    )
+    if choice.get("break"):
+        return AgentAction(
+            action_type="break_suggest",
+            message=(
+                f"Your focus has been sliding steadily after {choice['study_min']} minutes of study. "
+                "A short break will help more than another switch."
+            ),
+            data={"section_id": section_id, "suggested_type": "break"},
+            buttons=[
+                {"label": "Take a break", "action": "take_break"},
+                {"label": "Keep going", "action": "dismiss"},
+            ],
+        )
+    target = choice["tool"]
     message, label = FOCUS_DROP_SWITCHES[target]
     keep = "Keep reading" if current_content_type == "text" else "Keep going"
     return AgentAction(
         action_type="focus_drop",
         message=message,
-        data={"section_id": section_id, "suggested_type": target},
+        data={"section_id": section_id, "suggested_type": target, "scores": choice["scores"]},
         buttons=[
             {"label": label, "action": "switch_content", "content_type": target},
             {"label": keep, "action": "dismiss"},

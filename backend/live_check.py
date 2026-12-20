@@ -147,17 +147,28 @@ def check_api(base, environ=None, request=http_request) -> list[str]:
             f"{status} with {str(body)[:200]}, expected 400 with reason 'too_long'"
         )
 
-    # The dashboard's focus machine picks the switch and the route words it.
+    # The dashboard sends what helped this student before and the route weighs
+    # it against the section kind. A game that clearly helped must beat the
+    # quiz a math section would otherwise get.
     # This is deterministic and costs no model call.
     status, _, body = request(
         base + "/api/agent/decide/focus-drop",
         method="POST",
-        body={"document_id": "live-check", "section_id": "s1", "content_type": "text", "suggested_type": "mini-game"},
+        body={
+            "document_id": "live-check",
+            "section_id": "s1",
+            "content_type": "text",
+            "section_kind": "math",
+            "options": [{"type": "mini-game", "gain": 20, "tries": 4}, {"type": "quiz", "gain": -5, "tries": 3}],
+            "trend": "steady",
+            "trend_per_min": 0,
+            "study_min": 6,
+        },
     )
     offered = ((body or {}).get("buttons") or [{}])[0].get("content_type")
     if status != 200 or offered != "mini-game":
         problems.append(
-            f"POST {base}/api/agent/decide/focus-drop asking for mini-game answered {status} "
+            f"POST {base}/api/agent/decide/focus-drop where a game helped most answered {status} "
             f"offering {offered!r}, expected 200 offering 'mini-game'"
         )
 

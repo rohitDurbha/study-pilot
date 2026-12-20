@@ -1,4 +1,5 @@
 import type { KeyValueStore } from '@/app/lib/document-cache';
+import { focusTrend, type FocusTrend } from '@/app/lib/focus-detection/focus-model';
 import type {
   EffectivenessMemory,
   LearningState,
@@ -44,6 +45,18 @@ export const MAX_REMEMBERED_TRIES = 20;
 export const BREAK_FROM_MEMORY_MIN_STUDY_MS = 15 * 60_000;
 /** ...and only once breaks have been measured this many times. */
 export const BREAK_FROM_MEMORY_MIN_TRIES = 2;
+/** The window for the trend sent with a switch, long enough to tell a slide from a dip. */
+export const TREND_WINDOW_MS = 3 * 60_000;
+/** Points a minute that count as a clear trend over that window. */
+export const TREND_PER_MINUTE = 4;
+const HISTORY_MS = 5 * 60_000;
+
+/** A switch the machine could offer, with what it has done for this student. */
+export interface SwitchOption {
+  type: string;
+  gain: number;
+  tries: number;
+}
 
 export type DecisionReason =
   | 'idle'              // No input for a long while
@@ -55,7 +68,18 @@ export type DecisionReason =
 
 export type FocusDecision =
   | { kind: 'check_in'; reason: 'idle' }
-  | { kind: 'switch'; reason: 'focus_declining' | 'focus_low'; toState: LearningState; contentType: string; ranked: string[] }
+  | {
+      kind: 'switch';
+      reason: 'focus_declining' | 'focus_low';
+      toState: LearningState;
+      contentType: string;
+      ranked: string[];
+      /** Every switch, best first, for the backend to weigh against the section kind. */
+      options: SwitchOption[];
+      trend: FocusTrend;
+      trendPerMinute: number;
+      studiedMin: number;
+    }
   | { kind: 'break'; reason: 'focus_very_low' | 'long_session' | 'break_helped'; studiedMin: number };
 
 export interface FocusInput {
@@ -172,7 +196,7 @@ export class AdaptiveStateMachine {
   update(input: FocusInput, now = Date.now()): FocusDecision | null {
     const { score } = input;
     this.focusHistory.push({ score, timestamp: now });
-    this.focusHistory = this.focusHistory.filter((h) => h.timestamp > now - 120_000);
+    this.focusHistory = this.focusHistory.filter((h) => h.timestamp > now - HISTORY_MS);
     this.suggestionTimes = this.suggestionTimes.filter((t) => t > now - 30 * 60_000);
     this.finishMeasuring(now);
 
@@ -225,12 +249,21 @@ export class AdaptiveStateMachine {
       return { kind: 'break', reason: 'break_helped', studiedMin };
     }
 
+    const { trend, perMinute } = focusTrend(this.focusHistory, now, TREND_WINDOW_MS, TREND_PER_MINUTE);
     return {
       kind: 'switch',
       reason: sustainedLow ? 'focus_low' : 'focus_declining',
       toState: ranked[0],
       contentType: STATE_TO_CONTENT_TYPE[ranked[0]],
       ranked: ranked.map((s) => STATE_TO_CONTENT_TYPE[s]),
+      options: ranked.map((s) => ({
+        type: STATE_TO_CONTENT_TYPE[s],
+        gain: Math.round(expectedGain(this.memory[s]) * 10) / 10,
+        tries: Math.round(this.memory[s]?.tries ?? 0),
+      })),
+      trend,
+      trendPerMinute: perMinute,
+      studiedMin,
     };
   }
 

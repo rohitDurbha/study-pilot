@@ -15,7 +15,7 @@ describe('focusPrompt', () => {
   });
 
   it('offers the switch the machine picked', () => {
-    const prompt = focusPrompt({ kind: 'switch', reason: 'focus_low', toState: 'GAME', contentType: 'mini-game', ranked: ['mini-game'] });
+    const prompt = focusPrompt({ kind: 'switch', reason: 'focus_low', toState: 'GAME', contentType: 'mini-game', ranked: ['mini-game'], options: [], trend: 'steady', trendPerMinute: 0, studiedMin: 3 });
     expect(prompt.buttons[0]).toEqual({ label: 'Try a game', action: 'switch_content', content_type: 'mini-game' });
   });
 });
