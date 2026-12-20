@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeReport } from './session-report';
+import { describeReport, describeTimeline } from './session-report';
 import type { SessionSummary } from './session-recorder';
 
 const base: SessionSummary = {
@@ -50,5 +50,62 @@ describe('describeReport', () => {
     expect(view.duration).toBe('1 minute');
     expect(view.modes).toEqual([{ label: 'Game', focus: 90 }]);
     expect(view.insight).toMatch(/You stayed with Game/);
+  });
+});
+
+describe('describeTimeline', () => {
+  const MIN = 60_000;
+  const timeline = {
+    durationMs: 10 * MIN,
+    points: [
+      { t: 0, score: 80 }, { t: 1 * MIN, score: 70 }, { t: 2 * MIN, score: 30 },
+      // away from 2.5 to 4 minutes
+      { t: 4 * MIN, score: 25 }, { t: 5 * MIN, score: 75 }, { t: 6 * MIN, score: 30 },
+      { t: 7 * MIN, score: 35 }, { t: 10 * MIN, score: 60 },
+    ],
+    away: [{ start: 2.5 * MIN, end: 4 * MIN }],
+    switches: [
+      { t: 4.5 * MIN, from: 'text', to: 'flipcard', at: 1_000_000 + 4.5 * MIN },
+      { t: 6.5 * MIN, from: 'flipcard', to: 'mindmap', at: 1_000_000 + 6.5 * MIN },
+      { t: 8 * MIN, from: 'mindmap', to: 'quiz', at: 1_000_000 + 8 * MIN },
+    ],
+  };
+  const measured = [
+    { toContentType: 'flipcard', delta: 40, timestamp: 1_000_000 + 4.5 * MIN + 500 },
+    { toContentType: 'mindmap', delta: 3, timestamp: 1_000_000 + 6.5 * MIN },
+  ];
+
+  it('draws the focus line inside the box and breaks it across time away', () => {
+    const view = describeTimeline(timeline, measured)!;
+    expect(view.path.startsWith('M')).toBe(true);
+    expect(view.path.match(/M/g)).toHaveLength(2);
+    const numbers = view.path.replace(/[ML]/g, ' ').trim().split(/\s+/).map(Number);
+    expect(numbers.every((n) => n >= 0 && n <= view.width)).toBe(true);
+    expect(view.endLabel).toBe('10 min');
+  });
+
+  it('shades time away with how long it lasted', () => {
+    const [band] = describeTimeline(timeline, measured)!.away;
+    expect(band.width).toBeGreaterThan(0);
+    expect(band.label).toBe('Away for 90 s at 3 min');
+  });
+
+  it('marks which switches brought focus back', () => {
+    const view = describeTimeline(timeline, measured)!;
+    expect(view.markers.map((m) => [m.label, m.helped])).toEqual([
+      ['Flashcards', true], ['Mind Map', false], ['Quiz', null],
+    ]);
+    expect(view.markers[0].detail).toBe('Flashcards at 5 min, focus up 40 in the next 30 seconds');
+    expect(view.markers[1].detail).toMatch(/up 3/);
+    expect(view.summary).toBe('Flashcards brought your focus back once.');
+    // Markers sit higher on the chart when focus is higher.
+    expect(view.markers[0].y).toBeGreaterThan(0);
+  });
+
+  it('says so when no switch helped, and draws nothing with too few readings', () => {
+    expect(describeTimeline(timeline, [measured[1]])!.summary).toMatch(/No switch lifted/);
+    expect(describeTimeline({ ...timeline, switches: [] })!.summary).toMatch(/time away/);
+    expect(describeTimeline({ ...timeline, points: [{ t: 0, score: 50 }] })).toBeNull();
+    expect(describeTimeline(null)).toBeNull();
   });
 });

@@ -109,7 +109,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest -q
 ```
 
-The frontend tests use Vitest and cover the browser logic that decides what the student sees, which means the blink, gaze and composite focus scoring, the combined focus model (replayed against synthetic traces of a focused reader, a slow drift, a tab switch and a phone check), the personal baseline (slow and fast readers, time away, idle time and camera frames), the focus prediction and the adaptive state machine. Run them from the repository root together with the type check.
+The frontend tests use Vitest and cover the browser logic that decides what the student sees, which means the blink, gaze and composite focus scoring, the combined focus model (replayed against synthetic traces of a focused reader, a slow drift, a tab switch and a phone check), the personal baseline (slow and fast readers, time away, idle time and camera frames), the focus prediction, the adaptive state machine with its cooldowns and switch memory, and the focus timeline in the session report. Run them from the repository root together with the type check.
 
 ```bash
 npm test

@@ -15,7 +15,8 @@ import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import SessionReport from '@/app/ui/session/session-report';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
-import { AdaptiveStateMachine } from '@/app/lib/adaptive-engine';
+import { AdaptiveStateMachine, STATE_TO_CONTENT_TYPE } from '@/app/lib/adaptive-engine';
+import { describeTimeline, type TimelineView } from '@/app/lib/session-report';
 import { focusPrompt, replyForAction } from '@/app/lib/adaptive-engine/focus-prompts';
 import { FocusModel, expectedReadingMs, wordCount, type FocusReadout } from '@/app/lib/focus-detection/focus-model';
 import {
@@ -950,6 +951,7 @@ export default function Dashboard() {
   // End session: send the last readings, end it and show the report. Closing
   // the report starts a fresh session on the same material.
   const [sessionReport, setSessionReport] = useState<SessionSummary | null>(null);
+  const [sessionTimeline, setSessionTimeline] = useState<TimelineView | null>(null);
   const [endingSession, setEndingSession] = useState(false);
   const handleEndSession = useCallback(async () => {
     setEndingSession(true);
@@ -958,6 +960,12 @@ export default function Dashboard() {
     const report = await recorderRef.current!.finish();
     setEndingSession(false);
     if (report) {
+      const measured = focusMachineRef.current!.getTransitionHistory().map((r) => ({
+        toContentType: STATE_TO_CONTENT_TYPE[r.toState],
+        delta: r.delta,
+        timestamp: r.timestamp,
+      }));
+      setSessionTimeline(describeTimeline(recorderRef.current!.lastTimeline, measured));
       setSessionReport(report);
     } else {
       setAgentMessage({ message: 'The session report could not be loaded just now. Your progress is saved.', buttons: [] });
@@ -1168,7 +1176,7 @@ export default function Dashboard() {
       )}
 
       <AnimatePresence>
-        {sessionReport && <SessionReport report={sessionReport} onClose={closeSessionReport} />}
+        {sessionReport && <SessionReport report={sessionReport} timeline={sessionTimeline} onClose={closeSessionReport} />}
       </AnimatePresence>
 
       <AnimatePresence>

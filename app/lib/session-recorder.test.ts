@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SessionRecorder, type SessionSummary, type SessionTransport } from './session-recorder';
+import { MAX_TIMELINE_POINTS, SessionRecorder, type SessionSummary, type SessionTransport } from './session-recorder';
 
 const SUMMARY: SessionSummary = {
   total_duration_min: 1,
@@ -214,5 +214,45 @@ describe('SessionRecorder', () => {
       keepalive: false,
       payload: { events: [{ score: 40, contentType: 'mindmap' }], switches: [] },
     }]);
+  });
+
+  it('keeps a timeline of focus, time away and switches for the report', async () => {
+    const { recorder, tick } = setup();
+    tick(1_000_000);
+    recorder.start('s1');
+    recorder.noteFocus(70);
+    tick(15_000);
+    recorder.noteFocus(40);
+    tick(5_000);
+    recorder.awayStart();
+    tick(60_000);
+    recorder.awayEnd();
+    tick(1_000);
+    recorder.awayStart();
+    tick(1_000); // a glance, not drawn
+    recorder.awayEnd();
+    recorder.noteContentType('flipcard');
+    tick(15_000);
+    recorder.noteFocus(80);
+    expect(recorder.lastTimeline).toBeNull();
+    await recorder.finish();
+
+    const timeline = recorder.lastTimeline!;
+    expect(timeline.durationMs).toBe(97_000);
+    expect(timeline.away).toEqual([{ start: 20_000, end: 80_000 }]);
+    expect(timeline.switches).toEqual([{ t: 82_000, from: 'text', to: 'flipcard', at: 1_082_000 }]);
+    // Readings taken, not the zeros counted for time away.
+    expect(timeline.points).toEqual([{ t: 0, score: 70 }, { t: 15_000, score: 40 }, { t: 97_000, score: 80 }]);
+  });
+
+  it('thins a long timeline instead of growing without end', () => {
+    const { recorder, tick } = setup();
+    recorder.start('s1');
+    for (let i = 0; i < MAX_TIMELINE_POINTS * 3; i++) {
+      recorder.noteFocus(50);
+      tick(15_000);
+    }
+    void recorder.finish();
+    expect(recorder.lastTimeline!.points.length).toBeLessThanOrEqual(MAX_TIMELINE_POINTS);
   });
 });

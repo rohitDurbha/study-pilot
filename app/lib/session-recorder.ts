@@ -40,6 +40,17 @@ export interface SessionSummary {
   content_effectiveness: Record<string, { avg_focus: number; time_pct: number }>;
 }
 
+/** What the session report draws as a focus timeline. Times are ms from the session start. */
+export interface FocusTimeline {
+  durationMs: number;
+  points: { t: number; score: number }[];
+  away: { start: number; end: number }[];
+  switches: { t: number; from: string; to: string; at: number }[];
+}
+
+/** The most points a timeline keeps. Past this every other point is dropped. */
+export const MAX_TIMELINE_POINTS = 480;
+
 export interface SessionTransport {
   sendReadings(sessionId: string, events: FocusReading[], switches: ContentSwitch[], keepalive?: boolean): Promise<unknown>;
   sendDistraction(sessionId: string, durationSec: number, keepalive?: boolean): Promise<unknown>;
@@ -68,6 +79,9 @@ export class SessionRecorder {
   private lastSectionId: string | null = null;
   private awaySince: number | null = null;
   private sending: Promise<unknown> = Promise.resolve();
+  private startedAt = 0;
+  private timeline: FocusTimeline = { durationMs: 0, points: [], away: [], switches: [] };
+  private finishedTimeline: FocusTimeline | null = null;
   private readonly sampleMs: number;
   private readonly batchSize: number;
   private readonly minAwayMs: number;
@@ -96,6 +110,19 @@ export class SessionRecorder {
     this.lastScore = null;
     this.lastSectionId = null;
     this.awaySince = null;
+    this.startedAt = this.now();
+    this.timeline = { durationMs: 0, points: [], away: [], switches: [] };
+  }
+
+  /** The timeline of the session that last finished, for the report. */
+  get lastTimeline(): FocusTimeline | null {
+    return this.finishedTimeline;
+  }
+
+  private addPoint(score: number): void {
+    const points = this.timeline.points;
+    points.push({ t: this.now() - this.startedAt, score: Math.round(score) });
+    if (points.length > MAX_TIMELINE_POINTS) this.timeline.points = points.filter((_, i) => i % 2 === 0);
   }
 
   /** A new focus score from the engine. Keeps one every `sampleMs`. */
@@ -114,6 +141,7 @@ export class SessionRecorder {
       contentType: this.contentType,
       ...(sectionId ? { sectionId } : {}),
     });
+    this.addPoint(score);
     if (this.readings.length >= this.batchSize) void this.flush();
   }
 
@@ -123,6 +151,8 @@ export class SessionRecorder {
       this.contentType = contentType;
       return;
     }
+    const at = this.now();
+    this.timeline.switches.push({ t: at - this.startedAt, from: this.contentType, to: contentType, at });
     this.switches.push({
       from: this.contentType,
       to: contentType,
@@ -145,8 +175,10 @@ export class SessionRecorder {
   awayEnd(keepalive = false): number | null {
     if (!this.sessionId || this.awaySince === null) return null;
     const awayMs = this.now() - this.awaySince;
+    const awayStart = this.awaySince - this.startedAt;
     this.awaySince = null;
     if (awayMs < this.minAwayMs) return null;
+    this.timeline.away.push({ start: awayStart, end: awayStart + awayMs });
     const seconds = Math.round(awayMs / 100) / 10;
     const sessionId = this.sessionId;
     this.queue(() => this.transport.sendDistraction(sessionId, seconds, keepalive));
@@ -195,6 +227,7 @@ export class SessionRecorder {
     if (!sessionId) return null;
     this.awayEnd(keepalive);
     void this.flush(keepalive);
+    this.finishedTimeline = { ...this.timeline, durationMs: this.now() - this.startedAt };
     this.sessionId = null;
     await this.sending;
     try {
