@@ -77,11 +77,13 @@ def study_request(data: dict) -> StudyRequest:
     )
 
 
-def study_content(content_type: str, build, shape):
+def study_content(content_type: str, build, shape, fix_cached=None):
     """Answer one generation request from the cache or the model.
 
     build makes the prompt, and shape turns the parsed model reply into the
-    payload the dashboard draws.
+    payload the dashboard draws. fix_cached, when given, repairs a cached
+    payload stored before shape checked it, and one it cannot repair is made
+    again.
     """
     data = json_body()
     try:
@@ -92,6 +94,11 @@ def study_content(content_type: str, build, shape):
         cache_type = study.cache_type(content_type)
         if study.stored:
             cached = get_cached_content(study.document_id, cache_type, study.section_id)
+            if cached and fix_cached:
+                try:
+                    cached = fix_cached(cached)
+                except ValueError:
+                    cached = None
             if cached:
                 return jsonify(cached)
 
@@ -261,6 +268,41 @@ def _quiz(questions, study):
     }
 
 
+MINDMAP_MAX_DEPTH = 6
+MINDMAP_MAX_CHILDREN = 12
+
+
+def _mindmap_node(node, depth=0):
+    """A mind map node with a title and checked children, or None."""
+    if not isinstance(node, dict) or depth > MINDMAP_MAX_DEPTH:
+        return None
+    title = next((node[k] for k in ("title", "name", "label") if isinstance(node.get(k), str) and node[k].strip()), None)
+    if title is None:
+        return None
+    children = node.get("children")
+    children = children if isinstance(children, list) else []
+    kept = [c for c in (_mindmap_node(child, depth + 1) for child in children[:MINDMAP_MAX_CHILDREN]) if c]
+    return {"title": title.strip()[:120], "children": kept}
+
+
+def _mindmap(reply, study=None):
+    """The mind map in the shape the dashboard draws: {"type", "data": {"title", "root"}}.
+
+    The model sometimes leaves out the "data" wrapper or the "root" level and
+    sends the tree itself (found on the live site on 2026-12-20), so both are
+    accepted. A reply with no titled tree is refused and never cached.
+    """
+    if not isinstance(reply, dict):
+        raise ValueError("The mind map came back in a shape that cannot be drawn. Please try again.")
+    data = reply["data"] if isinstance(reply.get("data"), dict) else reply
+    root = _mindmap_node(data["root"] if isinstance(data.get("root"), dict) else data)
+    if root is None:
+        raise ValueError("The mind map came back in a shape that cannot be drawn. Please try again.")
+    title = data.get("title") if isinstance(data.get("title"), str) and data["title"].strip() else root["title"]
+    mindmap_id = reply.get("id") if isinstance(reply.get("id"), str) and reply["id"] else "mindmap"
+    return {"id": mindmap_id, "type": "mindmap", "data": {"title": title.strip(), "root": root}}
+
+
 def _mini_game(game, study):
     return study_prompts.number_steps(game) if study.kind == study_kinds.PROCEDURE else game
 
@@ -277,7 +319,7 @@ def generate_quiz():
 
 @generation_bp.route("/generate-mindmap", methods=["POST"])
 def generate_mindmap():
-    return study_content("mindmap", study_prompts.mindmap, lambda mindmap, study: mindmap)
+    return study_content("mindmap", study_prompts.mindmap, _mindmap, fix_cached=_mindmap)
 
 
 @generation_bp.route("/generate-mini-game", methods=["POST"])

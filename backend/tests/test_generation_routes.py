@@ -425,3 +425,78 @@ def test_other_generation_errors_stay_500(client, monkeypatch):
 
     assert resp.status_code == 500
     assert resp.get_json() == {"error": "bad state"}
+
+
+# The live check on 2026-12-20 got a mind map with no "data" wrapper, which
+# the dashboard cannot draw.
+BARE_TREE = {
+    "title": "Photosynthesis",
+    "children": [
+        {"title": "Cause: Light absorption", "children": [{"title": "Chlorophyll pigments", "children": []}]},
+        {"title": "Water splitting", "children": None},
+    ],
+}
+DRAWN_TREE = {
+    "title": "Photosynthesis",
+    "children": [
+        {"title": "Cause: Light absorption", "children": [{"title": "Chlorophyll pigments", "children": []}]},
+        {"title": "Water splitting", "children": []},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        BARE_TREE,
+        {"root": BARE_TREE},
+        {"data": BARE_TREE},
+        {"type": "mindmap", "data": {"title": "Photosynthesis", "root": BARE_TREE}},
+    ],
+)
+def test_a_mind_map_without_its_wrapper_is_put_in_the_shape_the_dashboard_draws(client, replies, reply):
+    queue, _ = replies
+    queue.append(json.dumps(reply))
+
+    body = client.post("/generate-mindmap", json={"text": "Photosynthesis"}).get_json()
+
+    assert body["type"] == "mindmap"
+    assert body["data"] == {"title": "Photosynthesis", "root": DRAWN_TREE}
+
+
+@pytest.mark.parametrize("reply", [[], {"data": {"root": {"children": []}}}, {"note": "no tree"}])
+def test_a_mind_map_with_no_titled_tree_is_refused_and_not_cached(client, replies, db_session, reply):
+    queue, _ = replies
+    _store_section(db_session)
+    queue.append(json.dumps(reply))
+
+    resp = client.post("/generate-mindmap", json={"text": "Mitosis", "document_id": "doc-1", "section_id": "doc-1-section-1"})
+
+    assert resp.status_code == 500
+    assert "cannot be drawn" in resp.get_json()["error"]
+    db = db_session()
+    assert db.query(database.GeneratedContent).count() == 0
+    db.close()
+
+
+def test_a_mind_map_cached_without_its_wrapper_is_repaired_and_a_broken_one_made_again(client, replies, db_session):
+    from routes.common import save_content_cache
+
+    queue, prompts = replies
+    _store_section(db_session)
+    body = {"text": "Mitosis", "document_id": "doc-1", "section_id": "doc-1-section-1"}
+
+    save_content_cache("doc-1", "mindmap", BARE_TREE, "doc-1-section-1")
+    repaired = client.post("/generate-mindmap", json=body).get_json()
+    assert repaired["data"]["root"] == DRAWN_TREE
+    assert prompts == []
+
+    db = db_session()
+    db.query(database.GeneratedContent).delete()
+    db.commit()
+    db.close()
+    save_content_cache("doc-1", "mindmap", {"broken": True}, "doc-1-section-1")
+    queue.append(json.dumps({"data": {"title": "Mitosis", "root": {"title": "Mitosis", "children": []}}}))
+    fresh = client.post("/generate-mindmap", json=body).get_json()
+    assert fresh["data"]["root"] == {"title": "Mitosis", "children": []}
+    assert len(prompts) == 1
