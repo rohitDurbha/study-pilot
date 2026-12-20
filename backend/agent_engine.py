@@ -187,38 +187,45 @@ def decide_welcome(document_id: str) -> AgentAction:
             )
 
 
-def decide_focus_drop(document_id: str, section_id: str, current_content_type: str) -> AgentAction:
-    """Decide what to do when focus drops."""
-    if current_content_type == "text":
-        return AgentAction(
-            action_type="focus_drop",
-            message="This section is getting dense. Want to try flashcards instead?",
-            data={"section_id": section_id, "suggested_type": "flipcard"},
-            buttons=[
-                {"label": "Switch to flashcards", "action": "switch_content", "content_type": "flipcard"},
-                {"label": "Keep reading", "action": "dismiss"},
-            ],
-        )
-    elif current_content_type == "flipcard":
-        return AgentAction(
-            action_type="focus_drop",
-            message="Let's test what you've learned with a quick quiz.",
-            data={"section_id": section_id, "suggested_type": "quiz"},
-            buttons=[
-                {"label": "Take quiz", "action": "switch_content", "content_type": "quiz"},
-                {"label": "Keep going", "action": "dismiss"},
-            ],
-        )
+# What the focus drop card says for each study tool it can offer.
+FOCUS_DROP_SWITCHES = {
+    "flipcard": ("This section is getting dense. Want to try flashcards instead?", "Switch to flashcards"),
+    "quiz": ("Let's test what you've learned with a quick quiz.", "Take quiz"),
+    "mindmap": ("Let's try something different. How about a mind map?", "Show mind map"),
+    "mini-game": ("How about a quick game on this section to wake things up?", "Play a game"),
+    "text": ("Want to go back to reading this section for a bit?", "Back to reading"),
+}
+
+# The fixed chain used when the dashboard does not say which switch to offer.
+FOCUS_DROP_CHAIN = {"text": "flipcard", "flipcard": "quiz"}
+
+
+def decide_focus_drop(
+    document_id: str, section_id: str, current_content_type: str, suggested_type: str | None = None
+) -> AgentAction:
+    """Decide what to do when focus drops.
+
+    The dashboard's focus machine learns which switch brings each student's
+    focus back and sends it as suggested_type. An unknown suggestion, or one
+    for the tool that is already open, falls back to the fixed chain.
+    """
+    if isinstance(suggested_type, str) and suggested_type in FOCUS_DROP_SWITCHES and suggested_type != current_content_type:
+        target = suggested_type
     else:
-        return AgentAction(
-            action_type="focus_drop",
-            message="Let's try something different. How about a mind map?",
-            data={"section_id": section_id, "suggested_type": "mindmap"},
-            buttons=[
-                {"label": "Show mind map", "action": "switch_content", "content_type": "mindmap"},
-                {"label": "Keep going", "action": "dismiss"},
-            ],
-        )
+        target = FOCUS_DROP_CHAIN.get(current_content_type, "mindmap")
+        if target == current_content_type:
+            target = "flipcard"
+    message, label = FOCUS_DROP_SWITCHES[target]
+    keep = "Keep reading" if current_content_type == "text" else "Keep going"
+    return AgentAction(
+        action_type="focus_drop",
+        message=message,
+        data={"section_id": section_id, "suggested_type": target},
+        buttons=[
+            {"label": label, "action": "switch_content", "content_type": target},
+            {"label": keep, "action": "dismiss"},
+        ],
+    )
 
 
 def decide_section_complete(document_id: str, section_id: str) -> AgentAction:

@@ -15,6 +15,8 @@ import AgentChat from '@/app/ui/agent/agent-chat';
 import BreakScreen from '@/app/ui/break-screen';
 import SessionReport from '@/app/ui/session/session-report';
 import { predictFocus, ActivityTracker } from '@/app/lib/focus-detection';
+import { AdaptiveStateMachine } from '@/app/lib/adaptive-engine';
+import { focusPrompt, replyForAction } from '@/app/lib/adaptive-engine/focus-prompts';
 import { FocusModel, expectedReadingMs, wordCount, type FocusReadout } from '@/app/lib/focus-detection/focus-model';
 import {
   BaselineCollector,
@@ -233,7 +235,10 @@ export default function Dashboard() {
 
   const summaryTextRef = useRef('');
   const sectionsDataRef = useRef<StudySection[]>([]);
-  const focusLowSince = useRef<number | null>(null);
+  // Every focus decision (a check-in, a switch or a break) comes from this one
+  // machine, which keeps the cooldowns and learns which switch helps.
+  const focusMachineRef = useRef<AdaptiveStateMachine | null>(null);
+  if (!focusMachineRef.current) focusMachineRef.current = new AdaptiveStateMachine({}, browserStore());
   const focusHistoryRef = useRef<{ score: number; timestamp: number }[]>([]);
   const activityTrackerRef = useRef<ActivityTracker | null>(null);
   // One score from the camera (when it is on) and from how the student reads,
@@ -295,6 +300,7 @@ export default function Dashboard() {
       setIsAwayFromPage(away);
       remindersRef.current?.setAway(away);
       if (away) {
+        focusMachineRef.current?.noteAwayStart();
         setFocusScore(0);
         recorder.awayStart();
         void recorder.flush(true);
@@ -303,6 +309,7 @@ export default function Dashboard() {
       // Back on the page. Say how long the student was away and offer a recap,
       // which is only fetched if they ask, since it spends a model call.
       const seconds = recorder.awayEnd();
+      focusMachineRef.current?.noteAwayEnd((seconds ?? 0) * 1000);
       const message = welcomeBackMessage(seconds, sectionTitleRef.current);
       if (message && seconds !== null) {
         lastAwaySecRef.current = seconds;
@@ -363,6 +370,8 @@ export default function Dashboard() {
   }, [sessionId, activeMaterial]);
   useEffect(() => {
     remindersRef.current?.setBreak(isOnBreak);
+    if (isOnBreak) focusMachineRef.current?.startBreak();
+    else focusMachineRef.current?.endBreak();
   }, [isOnBreak]);
   useEffect(() => {
     remindersRef.current?.setEnabled(remindersOn);
@@ -384,6 +393,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     recorderRef.current?.noteContentType(currentContentType);
+    focusMachineRef.current?.noteContent(currentContentType);
   }, [currentContentType]);
 
   // Reading pace counts only in the reading view, against the expected
@@ -738,6 +748,7 @@ export default function Dashboard() {
   // Handle agent card button clicks
   const handleAgentAction = useCallback((action: string, data?: Record<string, string>) => {
     setAgentMessage(null);
+    focusMachineRef.current?.respond(replyForAction(action));
 
     switch (action) {
       case 'start_section':
@@ -777,6 +788,7 @@ export default function Dashboard() {
         break;
       }
       case 'dismiss':
+      case 'focus_here':
         break;
     }
   }, [currentSectionId, currentSectionTitle, currentContentType, sources, audience, loadSection, handleContentTypeRequest]);
@@ -801,45 +813,28 @@ export default function Dashboard() {
     focusHistoryRef.current.push({ score, timestamp: now });
     // Keep last 60 seconds
     focusHistoryRef.current = focusHistoryRef.current.filter(h => now - h.timestamp < 60_000);
-
-    // Use prediction to intervene BEFORE focus drops
+    // The predictor looks for focus about to fall below 35 within 30 seconds,
+    // so the machine can act before it does.
     const prediction = predictFocus(focusHistoryRef.current);
 
-    // No key press, click, scroll or touch for a long while, often a phone check.
-    if (readout.state === 'idle' && !agentMessage) {
-      setAgentMessage({
-        message: "Looks like you might be away from the screen. Still studying?",
-        buttons: [
-          { label: "I'm here", action: "dismiss" },
-          { label: "Take a break", action: "dismiss" },
-        ],
-      });
+    const decision = focusMachineRef.current!.update({
+      score,
+      idle: readout.state === 'idle',
+      predictedDrop: prediction.isDecliningSteadily && prediction.predictedScore < 35,
+      busy: !!agentMessage,
+    }, now);
+    if (!decision) return;
+
+    if (decision.kind !== 'switch') {
+      setAgentMessage(focusPrompt(decision));
       return;
     }
-
-    // Proactive: prediction says focus will drop below 35 within 30 seconds
-    if (prediction.isDecliningSteadily && prediction.predictedScore < 35 && score > 35 && !agentMessage) {
-      console.log(`[Predict] Focus declining: ${score}% now → ${prediction.predictedScore}% in 30s`);
-      agentFocusDrop(documentId, currentSectionId, currentContentType)
-        .then(action => setAgentMessage({ message: action.message, buttons: action.buttons || [] }))
-        .catch(() => {});
-      focusLowSince.current = null;
-      return;
-    }
-
-    // Reactive fallback: focus already low for 10 seconds
-    if (score < 35) {
-      if (!focusLowSince.current) focusLowSince.current = now;
-      const duration = now - focusLowSince.current;
-      if (duration > 10000 && !agentMessage) {
-        focusLowSince.current = null;
-        agentFocusDrop(documentId, currentSectionId, currentContentType)
-          .then(action => setAgentMessage({ message: action.message, buttons: action.buttons || [] }))
-          .catch(() => {});
-      }
-    } else {
-      focusLowSince.current = null;
-    }
+    // The backend words the switch for this section. If it cannot be reached,
+    // the same switch is offered with plain wording.
+    const fallback = focusPrompt(decision);
+    agentFocusDrop(documentId, currentSectionId, currentContentType, decision.contentType)
+      .then(action => setAgentMessage({ message: action.message || fallback.message, buttons: action.buttons?.length ? action.buttons : fallback.buttons }))
+      .catch(() => setAgentMessage(fallback));
   }, [contentLoaded, documentId, currentSectionId, currentContentType, agentMessage]);
   const applyFocusRef = useRef(applyFocus);
   applyFocusRef.current = applyFocus;
@@ -1035,7 +1030,10 @@ export default function Dashboard() {
               message={agentMessage.message}
               buttons={agentMessage.buttons}
               onAction={handleAgentAction}
-              onDismiss={() => setAgentMessage(null)}
+              onDismiss={() => {
+                setAgentMessage(null);
+                focusMachineRef.current?.respond('dismissed');
+              }}
             />
           )}
         </AnimatePresence>

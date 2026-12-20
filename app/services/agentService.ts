@@ -30,11 +30,16 @@ export async function agentWelcome(documentId: string) {
   return res.json();
 }
 
-export async function agentFocusDrop(documentId: string, sectionId: string, contentType: string) {
+export async function agentFocusDrop(documentId: string, sectionId: string, contentType: string, suggestedType?: string) {
   const res = await fetch(`${BACKEND_API_URL}/api/agent/decide/focus-drop`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ document_id: documentId, section_id: sectionId, content_type: contentType }),
+    body: JSON.stringify({
+      document_id: documentId,
+      section_id: sectionId,
+      content_type: contentType,
+      ...(suggestedType ? { suggested_type: suggestedType } : {}),
+    }),
   });
   if (!res.ok) throw new Error('Agent focus drop failed');
   return res.json();

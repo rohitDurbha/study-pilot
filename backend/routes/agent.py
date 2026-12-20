@@ -177,6 +177,7 @@ def agent_decide_focus_drop():
             data.get("document_id", ""),
             data.get("section_id", ""),
             data.get("content_type", "text"),
+            data.get("suggested_type"),
         )
         return jsonify(action.to_dict())
     except Exception as e:

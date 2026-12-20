@@ -1,13 +1,21 @@
-export { AdaptiveStateMachine } from './state-machine';
-export type { TransitionEvent, TransitionReason } from './state-machine';
-export { useAdaptiveEngine } from './use-adaptive-engine';
+export {
+  AdaptiveStateMachine,
+  SWITCH_MEMORY_KEY,
+  expectedGain,
+  parseMemory,
+  readMemory,
+} from './state-machine';
+export type { DecisionReason, FocusDecision, FocusInput, SuggestionReply } from './state-machine';
 export type {
+  EffectivenessMemory,
   LearningState,
-  TransitionRecord,
   StateMachineConfig,
+  SwitchStats,
+  TransitionRecord,
 } from './types';
 export {
-  STATE_TO_CONTENT_TYPE,
   CONTENT_TYPE_TO_STATE,
   DEFAULT_STATE_MACHINE_CONFIG,
+  STATE_TO_CONTENT_TYPE,
+  SWITCH_ORDER,
 } from './types';
