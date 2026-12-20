@@ -16,6 +16,9 @@ def fake_backend(health, cors_origin="https://site.vercel.app", prefix=""):
             if len((body or {}).get("message", "")) > 2000:
                 return 400, {}, {"error": "too long", "reason": "too_long", "limit": 2000}
             return 200, {}, {"response": "Hi", "sources": []}
+        if url.endswith(prefix + "/api/agent/decide/focus-drop") and method == "POST":
+            target = (body or {}).get("suggested_type") or "flipcard"
+            return 200, {}, {"buttons": [{"action": "switch_content", "content_type": target}]}
         if url.endswith(prefix + "/api/documents"):
             return 200, {}, []
         if method == "OPTIONS":
@@ -62,6 +65,19 @@ def test_api_check_fails_when_a_long_chat_message_reaches_the_model(capsys):
 
     assert live_check.api(env, request=no_cap) == 1
     assert "expected 400 with reason 'too_long'" in capsys.readouterr().out
+
+
+def test_api_check_fails_when_the_focus_drop_route_ignores_the_suggestion(capsys):
+    env = {"BACKEND_URL": "http://localhost:5005"}
+    healthy = fake_backend(HEALTHY)
+
+    def old_route(url, method="GET", headers=None, timeout=60, body=None):
+        if url.endswith("/api/agent/decide/focus-drop"):
+            return 200, {}, {"buttons": [{"action": "switch_content", "content_type": "flipcard"}]}
+        return healthy(url, method, headers, timeout, body)
+
+    assert live_check.api(env, request=old_route) == 1
+    assert "expected 200 offering 'mini-game'" in capsys.readouterr().out
 
 
 def test_api_check_needs_a_backend_url(capsys):

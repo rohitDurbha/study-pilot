@@ -147,6 +147,20 @@ def check_api(base, environ=None, request=http_request) -> list[str]:
             f"{status} with {str(body)[:200]}, expected 400 with reason 'too_long'"
         )
 
+    # The dashboard's focus machine picks the switch and the route words it.
+    # This is deterministic and costs no model call.
+    status, _, body = request(
+        base + "/api/agent/decide/focus-drop",
+        method="POST",
+        body={"document_id": "live-check", "section_id": "s1", "content_type": "text", "suggested_type": "mini-game"},
+    )
+    offered = ((body or {}).get("buttons") or [{}])[0].get("content_type")
+    if status != 200 or offered != "mini-game":
+        problems.append(
+            f"POST {base}/api/agent/decide/focus-drop asking for mini-game answered {status} "
+            f"offering {offered!r}, expected 200 offering 'mini-game'"
+        )
+
     origin = (environ.get("FRONTEND_ORIGIN") or "").split(",")[0].strip().rstrip("/")
     if origin:
         status, headers, _ = request(
